@@ -1,0 +1,9 @@
+title: Release notes from an evidence brief
+prompt: >
+  Write user-facing release notes. Activity reports now support CSV export.
+  The export includes date, actor, action, and status. Desktop verification passed.
+  Mobile verification is pending.
+successCriteria: >
+  Mention the user-facing CSV export, list the expected columns, and distinguish
+  completed desktop verification from pending mobile verification.
+tags: [writing, evidence]

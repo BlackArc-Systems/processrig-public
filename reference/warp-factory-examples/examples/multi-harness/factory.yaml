@@ -1,0 +1,19 @@
+schemaVersion: v1alpha1
+name: multi-harness
+description: >-
+  Extends warp/core@^1 with a different harness per role: the foreman runs on
+  the Warp Agent harness, implement runs on Claude Code, and review runs on
+  Codex.
+alias: Harness Sampler
+repositories:
+  - owner: acme
+    name: api-service
+workerDefaults:
+  model: auto
+  runner: linux-standard
+blueprint:
+  extends: warp/core@^1
+  staffing:
+    foreman: foreman
+    implement: implementer
+    review: reviewer

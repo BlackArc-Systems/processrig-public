@@ -1,0 +1,60 @@
+.ops-stack,.ops-card { display: grid; gap: 13px; min-width: 0; }
+.ops-card { padding: clamp(12px, 2vw, 20px); align-content: start; }
+.ops-card p,.ops-card small,.ops-card dd { overflow-wrap: anywhere; }
+.ops-card h3,.ops-card h4 { margin: 0; }
+.ops-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.ops-heading p { font-size: 12px; margin-top: 4px; }
+.ops-heading a,.ops-heading button { flex: 0 0 auto; }
+.ops-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) auto; align-items: end; gap: 8px; }
+.ops-short-form { grid-template-columns: minmax(0,1fr) auto; }
+.ops-form label,.ops-compact-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.ops-form input,.ops-form select,.ops-compact-field select,.ops-address input {
+  width: 100%; min-height: 39px; padding: 5px 8px; border: 1px solid var(--line);
+  color: var(--text); background: var(--bg); border-radius: 6px; font-size: 13px;
+}
+.ops-empty { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; min-height: 85px; padding: 14px 0; }
+.ops-empty > svg { color: var(--accent); }
+.ops-empty > a { align-self: center; }
+.ops-empty code,.ops-card code { font-size: 12px; }
+.ops-config,.ops-resource { display: grid; min-width: 0; gap: 9px; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.ops-resource .secondary { width: fit-content; }
+.ops-facts { display: grid; grid-template-columns: minmax(105px,.28fr) minmax(0,1fr); gap: 5px 8px; align-items: baseline; margin: 0; font-size: 13px; }
+.ops-facts dt { color: var(--muted); }
+.ops-facts dd { margin: 0; }
+.ops-chips { display: flex; gap: 5px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; }
+.ops-chips li,.ops-status { display: inline-block; width: fit-content; max-width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; color: var(--muted); background: var(--surface); }
+.ops-status.ops-passed,.ops-status.ops-completed { color: var(--green); background: var(--wash); }
+.ops-status.ops-waiting { color: var(--amber); background: var(--amber-surface); }
+.ops-status.ops-failed,.ops-status.ops-not-passed { color: var(--red); background: var(--red-surface); }
+.ops-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
+.ops-comparison { padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.ops-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.ops-table th,.ops-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.ops-table th { color: var(--muted); font-weight: 600; }
+.ops-table td small { display: block; margin-top: 3px; }
+.ops-table td a { color: var(--accent); }
+.ops-table td a svg { margin-left: 3px; }
+.ops-table-note summary,.ops-details summary { cursor: pointer; color: var(--accent); }
+.ops-table-note p,.ops-details pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; }
+.ops-details pre { font-size: 12px; }
+.ops-address { display: flex; flex-wrap: wrap; gap: 4px; }
+.ops-address input { flex: 1 1 220px; min-width: 0; font-family: var(--mono); }
+.ops-address small { width: 100%; }
+.ops-run-status,.ops-notice { display: flex; align-items: center; gap: 5px; }
+.ops-notice { color: var(--green); margin-bottom: 9px; }
+.ops-warning { color: var(--amber); }
+.ops-stages { display: grid; grid-template-columns: minmax(190px,.45fr) minmax(0,1fr); gap: 9px; }
+.ops-stages-list,.ops-stage-details ul,.ops-stage-details ol { list-style: none; padding: 0; margin: 0; }
+.ops-stages-list { display: grid; gap: 3px; align-content: start; }
+.ops-stages-list button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 39px; padding: 4px 6px; border: 1px solid transparent; border-radius: 5px; text-align: left; }
+.ops-stages-list button:hover { background: var(--hover); }
+.ops-stages-list button[aria-pressed="true"] { background: var(--wash); border-color: var(--strong); }
+.ops-stages-list button span,.ops-stage-details li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.ops-stage-details li { border-top: 1px solid var(--line); padding: 6px 0; }
+.ops-stage-details h4 { font-size: 12px; }
+
+@media(max-width:720px) {
+  .ops-form,.ops-stages { grid-template-columns: minmax(0,1fr); }
+  .ops-form button { justify-self: start; }
+  .ops-table th,.ops-table td { min-width: 74px; }
+}

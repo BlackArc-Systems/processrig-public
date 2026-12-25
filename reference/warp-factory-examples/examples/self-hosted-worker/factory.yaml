@@ -1,0 +1,15 @@
+schemaVersion: v1alpha1
+name: self-hosted-worker
+description: >-
+  Extends warp/core@^1 on a managed self-hosted worker. Warp coordinates the
+  factory, and hosted core workers execute on compute your team provides.
+alias: On-Prem
+repositories:
+  - owner: acme
+    name: api-service
+workerDefaults:
+  model: auto
+  runner: linux-worker
+  workerHost: factory-worker
+blueprint:
+  extends: warp/core@^1

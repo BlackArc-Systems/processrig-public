@@ -1,0 +1,19 @@
+schemaVersion: v1alpha1
+name: slack-to-pr
+description: >-
+  Extends warp/core@^1 for Slack channel intake. A mention in one designated
+  Slack channel starts a factory run and keeps questions and pull request links
+  in the same thread.
+alias: Intake
+repositories:
+  - owner: acme
+    name: api-service
+integrations:
+  - type: slack
+workerDefaults:
+  model: auto
+  runner: linux-small
+blueprint:
+  extends: warp/core@^1
+  workers:
+    warp/core/foreman: foreman

@@ -1,0 +1,21 @@
+.si-components { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.si-components > li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.si-component-name { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.si-component-name strong { font-size: 13px; }
+.si-component-name small,.si-component-name code { font-size: 11px; }
+.si-actions,.si-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.si-summary { color: var(--accent); font-size: 12px; }
+.si-form .error { grid-column: 1 / -1; }
+@media (max-width: 560px) {
+  .si-components > li { grid-template-columns: minmax(0,1fr) auto; }
+  .si-components > li > a { grid-column: 1 / -1; width: fit-content; }
+}

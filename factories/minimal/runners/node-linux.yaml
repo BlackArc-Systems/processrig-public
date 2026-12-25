@@ -1,0 +1,8 @@
+description: Offline Linux container for Node verification. Assign it after the host approves the image.
+platform:
+  os: linux
+  linux:
+    dockerImage: node:22-bookworm-slim
+instanceShape:
+  vcpus: 2
+  memoryGb: 1

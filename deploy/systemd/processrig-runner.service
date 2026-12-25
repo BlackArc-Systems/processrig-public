@@ -1,0 +1,24 @@
+[Unit]
+Description=ProcessRig Docker verification runner
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=exec
+User=processrig-runner
+Group=processrig-runner
+SupplementaryGroups=docker
+WorkingDirectory=/opt/processrig
+EnvironmentFile=/etc/processrig/runner.env
+ExecStart=/usr/local/bin/node packages/sandbox/src/remote-runner.mjs
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

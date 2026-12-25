@@ -1,0 +1,31 @@
+.integration-settings { display: grid; gap: 12px; }
+.integration-settings > .pc-error,.integration-settings > .pc-notice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.integration-mapping {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.integration-mapping legend { padding-inline: 5px; font-size: 12px; font-weight: 650; }
+.integration-mapping legend code { margin-left: 6px; color: var(--muted); }
+.integration-mapping-list { margin: 0; padding: 0; list-style: none; }
+.integration-mapping-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 8px 17px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 450px) {
+  .integration-mapping { grid-template-columns: minmax(0,1fr); }
+}

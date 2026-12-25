@@ -1,0 +1,36 @@
+schemaVersion: '0.2.0'
+name: ProcessRig Software Factory
+description: Research, implement, and document a software change with a human approval gate.
+repositories: []
+workerDefaults:
+  model: auto
+x-blackarc:
+  specDriven: true
+  standaloneWorkers: [astra, sol, luna]
+blueprint:
+  worker: astra
+  start:
+    to: research
+  stages:
+    research:
+      displayName: Design the change
+      worker: astra
+      prompt: { file: stages/research.md }
+      outputs: An OpenSpec proposal, design, task list, and requirements with scenarios.
+      gates:
+        implementation-approval:
+          prompt: Approve the OpenSpec change for implementation?
+          outputs: Approval to proceed or rejection with feedback.
+      to: implement
+    implement:
+      displayName: Implement the change
+      worker: sol
+      prompt: { file: stages/implement.md }
+      outputs: Implementation details and verification evidence.
+      to: document
+    document:
+      displayName: Document the change
+      worker: luna
+      prompt: { file: stages/document.md }
+      outputs: A handoff with behavior, verification, and open items.
+      to: end

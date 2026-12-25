@@ -1,0 +1,27 @@
+[Unit]
+Description=ProcessRig control plane
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=processrig
+Group=processrig
+WorkingDirectory=/opt/processrig
+StateDirectory=processrig
+StateDirectoryMode=0700
+Environment=BSF_HOST=127.0.0.1
+Environment=BSF_DATA_DIR=/var/lib/processrig
+EnvironmentFile=-/etc/processrig/control-plane.env
+ExecStart=/usr/local/bin/node apps/server/src/index.mjs
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+schemaVersion: v1alpha1
+name: linear-to-pr
+description: >-
+  Extends warp/core@^1 for Linear agent sessions. The foreman acknowledges
+  delegated issues, coordinates the core workflow, and attaches resulting pull
+  requests to the issue.
+alias: Linear Intake
+repositories:
+  - owner: acme
+    name: api-service
+integrations:
+  - type: linear
+workerDefaults:
+  model: auto
+  runner: linux-standard
+blueprint:
+  extends: warp/core@^1
+  workers:
+    warp/core/foreman: foreman

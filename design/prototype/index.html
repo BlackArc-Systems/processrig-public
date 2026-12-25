@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlackArc Software Factory</title>
+<meta name="claude:search" content="Clickable prototype of a software factory control room where people supervise many AI coding agents. Work is organized as threads, one per feature, branch and worktree, with an attention inbox, live thread timelines, trace explorer, blueprint workflow map, skills registry, evaluation and automations. Dark engineering look with a light theme, similar to Devin or OpenHands but thread-based.">
+<style>
+/* ---------- Tokens ---------- */
+:root{
+  --font-ui:"Archivo","Avenir Next","Segoe UI Variable Text","Segoe UI","Helvetica Neue","Noto Sans",Arial,sans-serif;
+  --font-head:"Archivo Narrow","Archivo","Avenir Next Condensed","Roboto Condensed","Arial Narrow","Segoe UI",sans-serif;
+  --font-code:"Commit Mono","JetBrains Mono","SF Mono","Cascadia Code",ui-monospace,Menlo,Consolas,monospace;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  --r-ctl:3px;--r-panel:6px;--r-sheet:10px;
+  --t-fast:90ms;--t-move:180ms;--ease:cubic-bezier(.2,.7,.2,1);
+}
+[data-theme="dark"]{
+  --bg:#0d1218;--surface:#131a22;--raised:#1a232d;--sunk:#0a0e13;
+  --line:#232e3a;--line-strong:#34424f;
+  --text:#dde5ed;--muted:#8a9aab;--faint:#5b6a7a;
+  --arc:#7fd4ff;--arc-ink:#06202e;--arc-wash:rgba(127,212,255,.10);
+  --signal:#ffb454;--signal-wash:rgba(255,180,84,.11);
+  --ok:#5fd3a2;--ok-wash:rgba(95,211,162,.10);
+  --bad:#f4776f;--bad-wash:rgba(244,119,111,.11);
+  --glow:0 0 0 3px rgba(127,212,255,.16),0 0 14px rgba(127,212,255,.55);
+  --shadow:0 18px 50px rgba(0,0,0,.55);
+}
+[data-theme="light"]{
+  --bg:#eef1f4;--surface:#fbfcfd;--raised:#ffffff;--sunk:#e4e8ec;
+  --line:#d5dbe2;--line-strong:#b4bec9;
+  --text:#15202b;--muted:#566574;--faint:#8593a1;
+  --arc:#0a63ad;--arc-ink:#ffffff;--arc-wash:rgba(10,99,173,.08);
+  --signal:#a85a00;--signal-wash:rgba(196,112,0,.10);
+  --ok:#137a52;--ok-wash:rgba(19,122,82,.09);
+  --bad:#c0362d;--bad-wash:rgba(192,54,45,.08);
+  --glow:0 0 0 3px rgba(10,99,173,.16);
+  --shadow:0 18px 50px rgba(21,32,43,.18);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 var(--font-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+a{color:var(--arc);text-decoration:none}
+h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--arc);outline-offset:2px;border-radius:var(--r-ctl)}
+::selection{background:var(--arc);color:var(--arc-ink)}
+code,pre,.code{font-family:var(--font-code);font-size:12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- Shell ---------- */
+#app{display:grid;grid-template-columns:184px 1fr;grid-template-rows:44px 1fr;height:100vh}
+#nav{grid-row:1/3;background:var(--sunk);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:var(--s3) var(--s2)}
+.brand{display:flex;align-items:center;gap:var(--s2);padding:2px var(--s2) var(--s4)}
+.brand svg{flex:none}
+.brand b{font:600 15px/1 var(--font-head);letter-spacing:.02em}
+.brand span{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.navlink{display:flex;align-items:center;gap:10px;width:100%;padding:7px var(--s2);border-radius:var(--r-ctl);color:var(--muted);text-align:left}
+.navlink:hover{color:var(--text);background:var(--raised)}
+.navlink[aria-current="page"]{color:var(--text);background:var(--raised);box-shadow:inset 2px 0 0 var(--arc)}
+.navlink svg{width:16px;height:16px;flex:none}
+.navlink .count{margin-left:auto;font-size:11px;color:var(--signal);font-weight:600}
+.navlink kbd{margin-left:auto}
+.navsep{height:1px;background:var(--line);margin:var(--s2) var(--s2)}
+.navfoot{margin-top:auto;display:grid;gap:2px}
+kbd{font:11px/1 var(--font-ui);color:var(--faint);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:2px 4px;white-space:nowrap}
+#status{display:flex;align-items:center;gap:var(--s4);padding:0 var(--s4);border-bottom:1px solid var(--line);background:var(--surface);min-width:0}
+#crumb{font:600 15px/1 var(--font-head);letter-spacing:.01em;white-space:nowrap}
+#crumb a{color:var(--muted)}
+#cmdopen{flex:1;max-width:460px;display:flex;align-items:center;gap:var(--s2);height:28px;padding:0 var(--s2) 0 10px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg);color:var(--muted);text-align:left}
+#cmdopen:hover{border-color:var(--line-strong)}
+#cmdopen kbd{margin-left:auto}
+.ambient{margin-left:auto;display:flex;align-items:center;gap:var(--s4);color:var(--muted);font-size:12px;white-space:nowrap}
+.ambient b{color:var(--text);font-weight:600}
+#view{overflow:auto;min-width:0}
+.page{padding:var(--s5);max-width:1480px}
+.page.fill{padding:0;max-width:none;height:100%}
+
+/* ---------- Atoms ---------- */
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.dot.running{background:var(--arc);box-shadow:var(--glow)}
+.dot.gate,.dot.review{background:var(--signal)}
+.dot.failed{background:var(--bad)}.dot.done{background:var(--ok)}
+.state{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.state.running{color:var(--arc)}.state.gate,.state.review{color:var(--signal)}.state.failed{color:var(--bad)}.state.done{color:var(--ok)}.state.queued{color:var(--muted)}
+.origin{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:var(--r-ctl);border:1px solid var(--line-strong);font:600 10px/1 var(--font-ui);color:var(--muted);flex:none}
+.id{color:var(--muted);font-weight:600;white-space:nowrap}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.ok{color:var(--ok)}.bad{color:var(--bad)}.sig{color:var(--signal)}.arc{color:var(--arc)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);background:var(--raised);white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--arc);border-color:var(--arc);color:var(--arc-ink);font-weight:600}
+.btn.warn{border-color:var(--signal);color:var(--signal)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);background:var(--raised)}
+.btn.sm{height:24px;padding:0 8px;font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:11px;color:var(--muted);font-size:12px;white-space:nowrap}
+button.chip:hover{border-color:var(--line-strong);color:var(--text)}
+.chip.on{border-color:var(--arc);color:var(--arc);background:var(--arc-wash)}
+.tag{display:inline-block;padding:1px 6px;border-radius:var(--r-ctl);font-size:11px;font-weight:600;background:var(--raised);border:1px solid var(--line);color:var(--muted)}
+.tag.prod{color:var(--ok);border-color:var(--ok);background:var(--ok-wash)}
+.tag.cand{color:var(--signal);border-color:var(--signal);background:var(--signal-wash)}
+.tag.bad{color:var(--bad);border-color:var(--bad);background:var(--bad-wash)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel)}
+.panel>.ph{display:flex;align-items:center;gap:var(--s2);padding:10px var(--s4);border-bottom:1px solid var(--line)}
+.panel>.ph h2{font:600 14px/1.2 var(--font-head);letter-spacing:.01em}
+.panel>.ph .sp{margin-left:auto;display:flex;gap:var(--s2);align-items:center}
+.pb{padding:var(--s4)}
+h1.title{font:600 24px/1.15 var(--font-head);letter-spacing:.005em}
+.lede{color:var(--muted);max-width:68ch;margin-top:6px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 12px;white-space:nowrap;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--arc)}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:var(--r-ctl);overflow:hidden}
+.seg button{padding:0 10px;height:26px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.row{display:grid;align-items:center;gap:var(--s3);padding:9px var(--s4);border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left}
+.row:last-child{border-bottom:0}
+.row:hover,.row.cur{background:var(--raised)}
+.row.cur{box-shadow:inset 2px 0 0 var(--arc)}
+.thead{display:grid;gap:var(--s3);padding:7px var(--s4);border-bottom:1px solid var(--line);color:var(--faint);font-size:12px}
+.grow{flex:1;min-width:0}.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flex{display:flex;align-items:center;gap:var(--s2)}.wrap{flex-wrap:wrap}.between{justify-content:space-between}
+.num{text-align:right}
+.stack>*+*{margin-top:var(--s4)}
+
+/* Stage rail: the signature element. One thread is one line through the blueprint. */
+.rail{display:flex;align-items:center;gap:2px;min-width:0}
+.rail i{display:block;height:4px;flex:1;min-width:10px;border-radius:2px;background:var(--line-strong)}
+.rail i.done{background:var(--muted)}
+.rail i.now{background:var(--arc);box-shadow:var(--glow)}
+.rail i.now.gate,.rail i.now.review{background:var(--signal);box-shadow:none}
+.rail i.now.failed{background:var(--bad);box-shadow:none}
+.rail i.now.done{background:var(--ok);box-shadow:none}
+.rail i.now.queued{background:var(--faint);box-shadow:none}
+.rail.big{gap:4px;align-items:stretch}
+.rail.big button{flex:1;min-width:0;text-align:left;padding:0 0 4px}
+.rail.big button i{height:6px;border-radius:3px;margin-bottom:7px;width:100%}
+.rail.big button span{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail.big button small{display:block;font-size:11px;color:var(--faint)}
+.rail.big button.sel span{color:var(--text);font-weight:600}
+.rail.big button:hover span{color:var(--text)}
+@keyframes arc{0%,100%{opacity:1}50%{opacity:.45}}
+.rail i.now.running,.dot.running,.tok.running{animation:arc 2.2s ease-in-out infinite}
+
+/* Trust signals */
+.conf{display:inline-flex;gap:2px;vertical-align:middle}
+.conf i{width:4px;height:11px;border-radius:1px;background:var(--line-strong)}
+.conf i.f{background:var(--text)}
+.conf.low i.f{background:var(--signal)}
+.trust{display:flex;gap:var(--s4);flex-wrap:wrap;color:var(--muted);font-size:12px}
+.trust b{color:var(--text);font-weight:600}
+.add{color:var(--ok)}.del{color:var(--bad)}
+.meter{height:4px;border-radius:2px;background:var(--line);overflow:hidden;min-width:60px}
+.meter i{display:block;height:100%;background:var(--muted)}
+.meter.hot i{background:var(--signal)}
+
+/* Inbox */
+.inbox{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:var(--s5);align-items:start}
+.need{display:grid;grid-template-columns:3px 1fr;border-bottom:1px solid var(--line)}
+.need:last-child{border-bottom:0}
+.need>.bar{background:var(--signal)}.need.fail>.bar{background:var(--bad)}.need.info>.bar{background:var(--line-strong)}
+.need>.body{padding:var(--s3) var(--s4)}
+.need.cur{background:var(--raised)}
+.need h3{font:600 15px/1.3 var(--font-ui);margin:3px 0 4px}
+.need .ask{color:var(--text);max-width:74ch}
+.need .acts{display:flex;gap:var(--s2);margin-top:10px;flex-wrap:wrap;align-items:center}
+.story li{display:grid;grid-template-columns:52px 1fr;gap:var(--s2);padding:6px 0;border-bottom:1px dashed var(--line)}
+.story li:last-child{border:0}
+ul{list-style:none;margin:0;padding:0}
+
+/* Thread */
+.thread{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100%}
+.thread>.main{overflow:auto;padding:var(--s5);min-width:0}
+.thread>.side{border-left:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.tl{position:relative;margin-top:var(--s4)}
+.tl .ev{display:grid;grid-template-columns:56px 18px 1fr;gap:var(--s2);padding:7px 0}
+.tl .ev .t{color:var(--faint);font-size:12px;text-align:right;padding-top:1px}
+.tl .ev .pin{position:relative;display:flex;justify-content:center}
+.tl .ev .pin:before{content:"";position:absolute;top:14px;bottom:-14px;width:1px;background:var(--line)}
+.tl .ev:last-child .pin:before{display:none}
+.tl .ev .pin .dot{margin-top:6px;position:relative}
+.tl .ev .why{color:var(--muted);margin-top:2px;max-width:72ch}
+.tl .ev .links{display:flex;gap:var(--s2);margin-top:6px;flex-wrap:wrap}
+.tl .stagehead{font:600 13px/1 var(--font-head);color:var(--muted);padding:14px 0 4px 84px;letter-spacing:.02em}
+.tl .ev.next{opacity:.75}
+.live{flex:1;overflow:auto;padding:var(--s3) var(--s4);font-family:var(--font-code);font-size:12px;line-height:1.6}
+.live div{white-space:pre-wrap;word-break:break-word}
+.live .k{color:var(--arc)}.live .m{color:var(--muted)}
+.steer{border-top:1px solid var(--line);padding:var(--s3)}
+.steer textarea{width:100%;min-height:58px;resize:vertical;background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--r-ctl);padding:8px}
+.diff{font-family:var(--font-code);font-size:12px;line-height:1.55;overflow:auto}
+.diff div{padding:0 var(--s3);white-space:pre}
+.diff .a{background:var(--ok-wash)}.diff .d{background:var(--bad-wash)}
+.diff .h{color:var(--muted);background:var(--raised);padding:4px var(--s3);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.split>div+div{border-left:1px solid var(--line)}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:5px var(--s3)}
+.kv dt{color:var(--muted)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+
+/* Traces */
+.traces{display:grid;grid-template-columns:270px minmax(0,1fr) 340px;height:100%}
+.traces>*{overflow:auto;min-height:0}
+.traces>.list{border-right:1px solid var(--line);background:var(--surface)}
+.traces>.detail{border-left:1px solid var(--line);background:var(--surface)}
+.span{display:grid;grid-template-columns:260px 1fr 64px;gap:var(--s2);align-items:center;padding:3px var(--s3);cursor:pointer;width:100%;text-align:left}
+.span:hover,.span.sel{background:var(--raised)}
+.span .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.span .lane{position:relative;height:12px;background:linear-gradient(to right,var(--line) 1px,transparent 1px) 0 0/10% 100%}
+.span .lane i{position:absolute;top:2px;height:8px;border-radius:2px;min-width:3px;background:var(--muted)}
+.span .lane i.chat{background:var(--arc)}.span .lane i.tool{background:var(--ok)}.span .lane i.err{background:var(--bad)}.span .lane i.gate{background:var(--signal)}.span .lane i.agent{background:var(--line-strong)}
+.sk{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+
+/* Blueprint */
+.bp{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
+.bp .canvas{overflow:auto;position:relative;background-color:var(--bg);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:40px 40px;background-position:-1px -1px}
+.bp svg{display:block;min-width:820px;width:100%;max-width:1240px}
+.bp .node rect{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.2}
+.bp .node:hover rect,.bp .node.sel rect{stroke:var(--arc);stroke-width:1.6}
+.bp .node text{fill:var(--text);font:600 12.5px var(--font-ui)}
+.bp .node text.w{fill:var(--muted);font:400 11px var(--font-ui)}
+.bp .edge{fill:none;stroke:var(--line-strong);stroke-width:1.4}
+.bp .edge.sel{stroke:var(--arc)}
+.bp .elabel{fill:var(--muted);font:11px var(--font-ui)}
+.bp .scope{fill:none;stroke:var(--line-strong);stroke-dasharray:5 4}
+.bp .tok circle{stroke:var(--bg);stroke-width:2}
+.bp .tok text{fill:var(--muted);font:600 10px var(--font-ui)}
+.bp .node,.bp .tok,.bp .ehit{cursor:pointer}
+.bp>.insp{border-left:1px solid var(--line);background:var(--surface);overflow:auto}
+
+/* Registry, eval, factory */
+.two{display:grid;grid-template-columns:300px minmax(0,1fr);height:100%}
+.two>.list{border-right:1px solid var(--line);background:var(--surface);overflow:auto}
+.two>.detail{overflow:auto;padding:var(--s5)}
+.bars{display:flex;align-items:flex-end;gap:3px;height:30px}
+.bars i{width:6px;background:var(--line-strong);border-radius:1px}
+.bars i.hi{background:var(--arc)}
+table{border-collapse:collapse;width:100%}
+th{font-weight:400;color:var(--faint);text-align:left;font-size:12px}
+th,td{padding:8px var(--s3);border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right}
+tr.win td{background:var(--arc-wash)}
+.cell{display:inline-block;width:18px;height:18px;border-radius:2px;margin:1px;background:var(--ok)}
+.cell.p{background:var(--signal)}.cell.f{background:var(--bad)}
+.scatter{width:100%;height:auto;display:block}
+.scatter text{fill:var(--muted);font:11px var(--font-ui)}
+.scatter line{stroke:var(--line)}
+.tree button{display:block;width:100%;text-align:left;padding:4px var(--s4);color:var(--muted);white-space:nowrap}
+.tree button:hover,.tree button.sel{color:var(--text);background:var(--raised)}
+.tree .dir{color:var(--faint);padding:8px var(--s4) 2px;font-size:12px}
+.yaml{font-family:var(--font-code);font-size:12px;line-height:1.6;counter-reset:ln;overflow:auto}
+.yaml div{counter-increment:ln;white-space:pre;padding-right:var(--s4)}
+.yaml div:before{content:counter(ln);display:inline-block;width:38px;text-align:right;margin-right:14px;color:var(--faint)}
+.yaml div.err{background:var(--bad-wash);box-shadow:inset 2px 0 0 var(--bad)}
+.yaml div.warn{background:var(--signal-wash);box-shadow:inset 2px 0 0 var(--signal)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--s3)}
+.conn{padding:var(--s3) var(--s4);border:1px solid var(--line);border-radius:var(--r-panel);background:var(--surface);text-align:left;display:block;width:100%}
+.conn:hover{border-color:var(--line-strong)}
+.conn h3{font:600 14px/1.2 var(--font-ui);margin-bottom:4px}
+.switch{width:30px;height:16px;border-radius:8px;background:var(--line-strong);position:relative;flex:none}
+.switch:after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--surface);transition:left var(--t-fast)}
+.switch[aria-checked="true"]{background:var(--ok)}
+.switch[aria-checked="true"]:after{left:16px}
+
+/* Overlays */
+#scrim{position:fixed;inset:0;background:rgba(5,8,12,.55);display:none;z-index:20}
+#scrim.on{display:block}
+#cmdk{position:fixed;top:14vh;left:50%;transform:translateX(-50%);width:min(640px,92vw);background:var(--raised);border:1px solid var(--line-strong);border-radius:var(--r-sheet);box-shadow:var(--shadow);z-index:30;display:none;overflow:hidden}
+#cmdk.on{display:block}
+#cmdk input{width:100%;border:0;background:none;padding:16px 18px;font-size:16px;outline:none;border-bottom:1px solid var(--line)}
+#cmdk .res{max-height:50vh;overflow:auto;padding:6px}
+#cmdk .grp{color:var(--faint);font-size:12px;padding:8px 12px 4px}
+#cmdk .opt{display:flex;gap:var(--s3);align-items:center;width:100%;text-align:left;padding:8px 12px;border-radius:var(--r-ctl)}
+#cmdk .opt.cur{background:var(--arc-wash);box-shadow:inset 2px 0 0 var(--arc)}
+#cmdk .opt .hint{margin-left:auto;color:var(--faint);font-size:12px;white-space:nowrap}
+#cmdk .foot{display:flex;gap:var(--s4);padding:8px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--surface);border-left:1px solid var(--line-strong);box-shadow:var(--shadow);z-index:25;transform:translateX(102%);transition:transform var(--t-move) var(--ease);display:flex;flex-direction:column}
+#drawer.on{transform:none}
+#drawer .dh{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s4);border-bottom:1px solid var(--line)}
+#drawer .db{padding:var(--s4);overflow:auto;flex:1}
+#drawer .df{padding:var(--s3) var(--s4);border-top:1px solid var(--line);display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap}
+.choice{display:flex;gap:var(--s3);align-items:flex-start;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line-strong);border-radius:var(--r-panel);margin-top:var(--s2);background:var(--raised)}
+.choice:hover{border-color:var(--muted)}
+.choice[aria-checked="true"]{border-color:var(--arc);background:var(--arc-wash)}
+.choice kbd{margin-top:1px}
+.quote{border-left:2px solid var(--line-strong);padding:2px 0 2px var(--s3);color:var(--muted)}
+#toasts{position:fixed;bottom:var(--s4);left:50%;transform:translateX(-50%);z-index:40;display:grid;gap:var(--s2)}
+.toast{background:var(--text);color:var(--bg);padding:8px 14px;border-radius:var(--r-ctl);font-weight:600;box-shadow:var(--shadow)}
+.empty{padding:var(--s7) var(--s5);text-align:center;color:var(--muted)}
+.empty h3{font:600 16px/1.3 var(--font-head);color:var(--text);margin-bottom:6px}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);gap:var(--s3);overflow:auto;padding-bottom:var(--s2)}
+.col h3{font:600 13px/1 var(--font-head);color:var(--muted);padding:0 2px 8px;display:flex;justify-content:space-between}
+.card{display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--surface);margin-bottom:var(--s2)}
+.card:hover{border-color:var(--line-strong)}
+.card p{margin:4px 0 8px}
+
+/* ---------- Responsive ---------- */
+@media (max-width:1100px){
+  .thread,.bp{grid-template-columns:1fr;height:auto}
+  .thread>.side,.bp>.insp{border-left:0;border-top:1px solid var(--line);max-height:60vh}
+  .traces{grid-template-columns:220px 1fr}.traces>.detail{grid-column:1/3;border-left:0;border-top:1px solid var(--line)}
+  .inbox{grid-template-columns:1fr}
+  .ambient .opt2{display:none}
+}
+@media (max-width:760px){
+  #app{grid-template-columns:1fr;grid-template-rows:44px 1fr 54px}
+  #nav{grid-row:3;grid-column:1;flex-direction:row;padding:0;border-right:0;border-top:1px solid var(--line);overflow-x:auto}
+  #nav .brand,#nav .navsep,#nav .navfoot,.navlink kbd{display:none}
+  .navlink{flex-direction:column;gap:3px;font-size:11px;justify-content:center;min-width:68px;padding:6px 4px;position:relative}
+  .navlink[aria-current="page"]{box-shadow:inset 0 2px 0 var(--arc)}
+  .navlink .count{position:absolute;top:4px;right:14px;margin:0}
+  #status{gap:var(--s2);padding:0 var(--s3)}.ambient{display:none}
+  .page{padding:var(--s3)}
+  .traces,.two{grid-template-columns:1fr;height:auto}
+  .traces>.list,.two>.list{border-right:0;border-bottom:1px solid var(--line);max-height:40vh}
+  .span{grid-template-columns:150px 1fr 52px}
+  .split{grid-template-columns:1fr}.split>div+div{border-left:0;border-top:1px solid var(--line)}
+  .hide-s{display:none!important}
+  #drawer{width:100vw;top:auto;height:92vh;border-left:0;border-top:1px solid var(--line-strong);border-radius:var(--r-sheet) var(--r-sheet) 0 0;transform:translateY(102%)}
+  .btn{height:36px}.choice{padding:14px 12px}
+  #toasts{bottom:auto;top:52px;width:92vw}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="nav" aria-label="Main"></nav>
+  <header id="status">
+    <div id="crumb"></div>
+    <button id="cmdopen" data-act="cmd" aria-label="Open command bar"><span>Start work, find a thread, or run a command</span><kbd>Ctrl K</kbd></button>
+    <div class="ambient" id="ambient" aria-live="off"></div>
+  </header>
+  <main id="view" tabindex="-1"></main>
+</div>
+<div id="scrim" data-act="close"></div>
+<div id="cmdk" role="dialog" aria-label="Command bar" aria-modal="true">
+  <input id="cmdin" type="text" placeholder="Describe the work, or type a command" autocomplete="off" aria-controls="cmdres">
+  <div class="res" id="cmdres" role="listbox"></div>
+  <div class="foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div>
+</div>
+<aside id="drawer" role="dialog" aria-label="Detail" aria-modal="true"></aside>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+/* ================= Mock data ================= */
+const FLOWS={
+  full:['intake','brainstorm','build','deepen','specify','implement','review','pull-request'],
+  lean:['intake','specify','implement','review','pull-request'],
+  bug:['intake','bug-hunt','specify','implement','review','pull-request']};
+const STAGE_WORKER={intake:'foreman',brainstorm:'spec-writer',build:'spec-writer',deepen:'researcher','bug-hunt':'bug-hunter',specify:'spec-writer',implement:'implement-lead',red:'test-engineer',green:'principled-coder',verify:'implement-lead',review:'code-reviewer','pull-request':'foreman'};
+const ORIGIN={jira:['Ji','Jira'],snow:['SN','ServiceNow'],linear:['Li','Linear'],github:['GH','GitHub'],gitlab:['GL','GitLab'],slack:['Sl','Slack'],idea:['Id','Typed idea'],cron:['Cr','Schedule']};
+const STATE_WORD={running:'Running',gate:'Waiting on you',review:'PR ready for review',failed:'Stopped, decide',done:'Merged',queued:'Queued'};
+const THREADS=[
+ {id:'T-212',title:'Bulk quote export to XLSX',origin:'jira',ref:'CE-71',repo:'quote-engine',branch:'feat/ce-71-bulk-quote-export',flow:'full',stage:'implement',sub:'green',state:'running',conf:.82,risk:'Low',add:412,del:38,files:14,cost:3.18,budget:8,model:'nemotron on GB10',upd:'now',owner:'You',score:null,phase:'Phase 2 of 3'},
+ {id:'T-209',title:'SSO login fails for plus-address emails',origin:'snow',ref:'INC0048213',repo:'portal-web',branch:'fix/inc0048213-sso-plus-address',flow:'bug',stage:'specify',state:'gate',conf:.91,risk:'Medium',add:26,del:0,files:1,cost:.74,budget:5,model:'nemotron on GB10',upd:'12 min',owner:'You',score:null},
+ {id:'T-214',title:'Rate-limit the catalog sync webhook',origin:'linear',ref:'CAT-88',repo:'catalog-sync',branch:'feat/cat-88-webhook-rate-limit',flow:'lean',stage:'review',state:'running',conf:.88,risk:'Medium',add:187,del:22,files:7,cost:2.05,budget:6,model:'sonnet in cloud',upd:'1 min',owner:'Mara L.',score:null},
+ {id:'T-207',title:'Dark mode for the customer portal',origin:'idea',ref:'typed by you',repo:'portal-web',branch:'feat/portal-dark-mode',flow:'full',stage:'pull-request',state:'review',conf:.86,risk:'Low',add:644,del:201,files:31,cost:6.40,budget:10,model:'nemotron on GB10',upd:'2 h',owner:'You',score:.86,pr:318},
+ {id:'T-211',title:'Move price rules to decimal math',origin:'github',ref:'#482',repo:'quote-engine',branch:'refactor/482-decimal-price-rules',flow:'lean',stage:'implement',sub:'verify',state:'failed',conf:.44,risk:'High',add:903,del:771,files:42,cost:7.62,budget:8,model:'nemotron on GB10',upd:'38 min',owner:'Dev O.',score:.41},
+ {id:'T-215',title:'Audit log for admin actions',origin:'slack',ref:'#platform-requests',repo:'portal-web',branch:'feat/admin-audit-log',flow:'full',stage:'build',state:'gate',conf:.58,risk:'High',add:0,del:0,files:0,cost:.92,budget:12,model:'nemotron on GB10',upd:'25 min',owner:'You',score:null},
+ {id:'T-216',title:'Weekly dependency update',origin:'cron',ref:'Mon 06:00 UTC',repo:'catalog-sync',branch:'chore/deps-2026-w52',flow:'lean',stage:'intake',state:'queued',conf:null,risk:'Low',add:0,del:0,files:0,cost:0,budget:3,model:'nemotron on GB10',upd:'4 min',owner:'Factory',score:null,queue:2},
+ {id:'T-203',title:'Fix flaky CSV import test',origin:'gitlab',ref:'!96',repo:'catalog-sync',branch:'fix/flaky-csv-import',flow:'bug',stage:'pull-request',state:'done',conf:.95,risk:'Low',add:31,del:12,files:3,cost:1.12,budget:5,model:'nemotron on GB10',upd:'yesterday',owner:'Mara L.',score:.93,pr:301}
+];
+const T=id=>THREADS.find(t=>t.id===id);
+const GATES=[
+ {id:'G1',thread:'T-215',kind:'gate',stage:'build',name:'design-decision',asked:'25 min ago',via:'Slack and this inbox',
+  title:'Where should audit records live?',
+  prompt:'The Stand-in answered 6 design decisions for you. It flagged this one because it changes the data model and is hard to reverse.',
+  context:'Admin actions must be kept for 7 years (compliance mandate CM-4). Volume estimate: about 40,000 rows a month. The portal already has a Postgres database and a log pipeline that keeps 90 days.',
+  standin:{answer:'A',why:'The repo already uses Postgres for every durable record, and 90-day log retention does not meet CM-4.',conf:'Low'},
+  options:[{k:'A',label:'New append-only table in Postgres',desc:'Hash-chained rows, monthly partitions. Stand-in pick.'},{k:'B',label:'Send events to the existing log pipeline',desc:'Less code, but retention must change from 90 days to 7 years.'},{k:'C',label:'Something else',desc:'Describe it. The spec writer will revise the decision.'}]},
+ {id:'G2',thread:'T-209',kind:'gate',stage:'specify',name:'approve-spec',asked:'12 min ago',via:'ServiceNow and this inbox',
+  title:'Approve the fix spec for the SSO bug?',
+  prompt:'The bug is confirmed with a failing test. The spec proposes a one-file fix. Approve it to start the fix, or ask for a change.',
+  context:'Root cause: the email normalizer strips everything after "+" before the identity lookup, so jo+test@acme.com is looked up as jo@acme.com and the SSO subject does not match. Proof: test_sso_plus_address fails on main, passes with a throwaway change at the root.',
+  standin:{answer:'approve',why:'The spec fixes the root, touches one file, and the revert check is in the plan.',conf:'High'},
+  options:[{k:'approve',label:'Approve',desc:'Start the fix now.'},{k:'revise',label:'Ask for a change',desc:'Say what to change. The spec is revised and comes back here.'},{k:'stop',label:'Stop and open a diagnosis-only PR',desc:'No fix. The PR holds the test and the root cause.'}]},
+ {id:'G3',thread:'T-207',kind:'review',stage:'pull-request',name:'review-pr',asked:'2 h ago',via:'GitHub',
+  title:'Review pull request #318',
+  prompt:'The factory never merges. The PR is open and waiting for a person.',
+  context:'Review passed all 5 lenses. 2 advisory findings (simplicity). 12 before and after screenshots attached. 2 Stand-in decisions are flagged at the top of the PR.',
+  options:[{k:'open',label:'Open the PR on GitHub',desc:'Review and merge there.'},{k:'changes',label:'Send it back with notes',desc:'The thread returns to implement with your notes.'}]},
+ {id:'G4',thread:'T-211',kind:'fail',stage:'implement',name:'verify failed',asked:'38 min ago',via:'this inbox',
+  title:'Verify failed 3 times. Choose what happens next.',
+  prompt:'The runtime ran the test command itself. 9 of 214 tests fail, all in rounding of tiered discounts. The budget is 95% used.',
+  context:'What the trace shows: the coder converted floats to Decimal in 38 files but kept float literals in 4 discount tables. The verify stage re-ran green three times with the same findings. Visit cap reached (3 of 3).',
+  options:[{k:'steer',label:'Retry from green with a note',desc:'Your note is added to the stage input. Raises the budget by $4.'},{k:'model',label:'Retry from green on sonnet in cloud',desc:'Same inputs, other model. Estimated cost $2.90.'},{k:'draft',label:'Finish as a draft PR',desc:'Open a draft with the failing tests listed.'},{k:'stop',label:'Stop the thread',desc:'Keep the branch and the worktree.'}]}
+];
+const STORY={
+ 'T-212':[
+  ['09:02','intake','done','Jira card CE-71 arrived with the label "factory".','The automation jira-factory matched it and started this thread. The foreman chose the full flow because the card has open design choices.',[['Jira CE-71',''],['Trace','#/traces/tr-2101']]],
+  ['09:04','brainstorm','done','The spec writer wrote down why this matters.','Sales ops exports 200 to 900 quotes each month by hand. The Stand-in answered 5 WHY questions from the card text. None were flagged.',[['Brainstorm','art']]],
+  ['09:11','build','done','7 design decisions were logged.','The Stand-in chose a streaming writer over an in-memory workbook (confidence high, repo already streams CSV). 1 decision was flagged: a new dependency, openpyxl.',[['Decisions log','art'],['Flagged decision','art']]],
+  ['09:19','deepen','done','4 researchers checked the decisions in parallel.','They added limits for Excel cell counts and a memory test. Cost $0.31.',[['Trace','#/traces/tr-2103']]],
+  ['09:27','specify','done','Spec 014 is ready: 9 requirements, 5 components, 11 tasks.','You approved it at 09:41 from your phone.',[['PRD','art'],['SDD','art'],['PLAN','art'],['Gate answer','art']]],
+  ['09:42','implement','done','Phase 1 finished: export service and its tests.','4 tests written first and seen failing, then 3 files changed. The runtime ran the suite: 198 pass.',[['Test results','art'],['Diff','diff'],['Trace','#/traces/tr-2107']]],
+  ['10:06','implement','fail','One test run failed in phase 2, then recovered.','The coder used a date format Excel does not accept. The verify check caught it, and green ran again with the failing output. No human was needed.',[['Failing span','#/traces/tr-2109']]],
+  ['10:14','implement','running','Phase 2 is running: the download endpoint.','The coder is editing 3 files. 2 of 4 tasks are done. Tests run after each task.',[['Live trace','#/traces/tr-2109']]],
+  ['next','review','next','Next: 5 review lenses, then a pull request.','If a blocking finding appears, the thread goes back to implement, at most 2 times. Expected finish in about 25 minutes.',[]]]
+};
+const WHY={intake:'The foreman read the request, picked the repo and the flow.',brainstorm:'The spec writer recorded the purpose and audience.','bug-hunt':'The bug was reproduced with one failing test and traced to its root cause.',build:'Design decisions were logged with their tradeoffs.',deepen:'Researchers checked each decision against the code and the docs.',specify:'Requirements, design and a task plan were written.',implement:'Tests were written first, then the code. The runtime ran the checks.',review:'Review lenses read the diff with their rulebooks.','pull-request':'The branch was pushed and a pull request was opened.'};
+const LIVE=[
+ ['m','principled-coder, task T-008 of 11'],
+ ['k','read','src/export/routes.py'],['k','read','src/export/service.py'],
+ ['m','Plan: add GET /quotes/export, stream rows from QuoteExportService, set the content type.'],
+ ['k','edit','src/export/routes.py  +38 -2'],
+ ['k','skill','tdd-green v7 loaded'],
+ ['k','bash','pytest tests/export -q'],
+ ['m','24 passed in 3.1s'],
+ ['k','edit','src/export/schemas.py  +14 -0'],
+ ['k','bash','ruff check src/export'],
+ ['m','All checks passed'],
+ ['k','read','tests/export/test_download.py'],
+ ['m','Task T-008 done. Starting T-009: paging for exports over 5,000 rows.'],
+ ['k','edit','src/export/service.py  +41 -9'],
+ ['k','bash','pytest tests/export -q'],
+ ['m','27 passed in 3.4s']];
+
+/* ================= Helpers ================= */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>'$'+n.toFixed(2);
+const S={tview:'list',tab:'story',span:8,trace:'tr-2109',cmp:false,bpSel:'green',bpEdit:false,reg:'tdd-green',regTab:'skills',va:'v7',vb:'v8',evalTab:'bench',scorer:'Procedure Compliance',autoTab:'automations',file:'factory.yaml',branch:'tune',gate:null,choice:null,tfilter:'all',live:[],livei:0,cur:0};
+const I={
+ inbox:'<path d="M2 9l2-6h8l2 6v4H2z"/><path d="M2 9h3l1 2h4l1-2h3"/>',
+ threads:'<path d="M3 3v10M3 5h6a2 2 0 012 2v6M3 9h4"/><circle cx="3" cy="3" r="1.2"/><circle cx="11" cy="13" r="1.2"/>',
+ map:'<rect x="1.5" y="6" width="4" height="4"/><rect x="10.5" y="2" width="4" height="4"/><rect x="10.5" y="10" width="4" height="4"/><path d="M5.5 8h2.5V4h2.5M8 8v4h2.5"/>',
+ trace:'<path d="M2 3h7M4 6.5h8M6 10h4M3 13.5h10"/>',
+ registry:'<path d="M8 1.5l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3M2 11.5l6 3 6-3"/>',
+ eval:'<path d="M2 14V2M2 14h12"/><circle cx="6" cy="9" r="1.3"/><circle cx="10" cy="5" r="1.3"/><circle cx="12.5" cy="10" r="1.3"/>',
+ auto:'<path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z"/>',
+ factory:'<path d="M4 1.5h6l3 3v10H4z"/><path d="M10 1.5v3h3M6.5 8h4M6.5 11h4"/>',
+ sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/>',
+ help:'<circle cx="8" cy="8" r="6.3"/><path d="M6.3 6.2a1.8 1.8 0 113 1.4c-.7.5-1.3.9-1.3 1.9M8 11.8v.2"/>'};
+const icon=n=>`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const origin=t=>`<span class="origin" title="${ORIGIN[t.origin][1]} ${esc(t.ref)}">${ORIGIN[t.origin][0]}</span>`;
+const state=t=>`<span class="state ${t.state}"><span class="dot ${t.state}"></span>${STATE_WORD[t.state]}${t.queue?', position '+t.queue:''}</span>`;
+function rail(t){const f=FLOWS[t.flow],i=f.indexOf(t.stage);
+  return `<span class="rail" role="img" aria-label="Stage ${i+1} of ${f.length}: ${t.stage}">${f.map((s,k)=>`<i class="${k<i?'done':k===i?'now '+t.state:''}" title="${s}"></i>`).join('')}</span>`;}
+function conf(c){if(c==null)return '<span class="faint">none yet</span>';const n=Math.round(c*5);
+  return `<span class="conf ${c<.6?'low':''}" role="img" aria-label="Confidence ${Math.round(c*100)}%">${[0,1,2,3,4].map(k=>`<i class="${k<n?'f':''}"></i>`).join('')}</span>`;}
+const riskc=r=>r==='High'?'bad':r==='Medium'?'sig':'';
+function trust(t){return `<div class="trust">
+  <span>Confidence ${conf(t.conf)} ${t.conf!=null?'<b>'+Math.round(t.conf*100)+'%</b>':''}</span>
+  <span>Risk <b class="${riskc(t.risk)}">${t.risk}</b></span>
+  <span>Diff <b class="add">+${t.add}</b> <b class="del">-${t.del}</b> in ${t.files} files</span>
+  <span>Cost <b>${money(t.cost)}</b> of ${money(t.budget)}</span></div>`;}
+function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;$('#toasts').append(e);setTimeout(()=>e.remove(),3200);}
+const needs=()=>GATES.filter(g=>!g.answered);
+
+/* ================= Shell ================= */
+const NAV=[['inbox','Inbox','i'],['threads','Threads','t'],['blueprint','Blueprint','b'],['traces','Traces','r'],null,['registry','Skills and tools','s'],['eval','Evaluate','e'],['automations','Automations','a'],['factory','Factory','f']];
+function shell(route){
+  $('#nav').innerHTML=`<div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="5" fill="var(--raised)" stroke="var(--line-strong)"/><path d="M6 18a8 8 0 0114 0" fill="none" stroke="var(--arc)" stroke-width="2.2" stroke-linecap="round"/><circle cx="13" cy="10" r="1.6" fill="var(--arc)"/></svg><div><b>BlackArc</b><span>forge factory</span></div></div>`+
+  NAV.map(n=>n?`<button class="navlink" data-go="#/${n[0]}" ${route===n[0]||(route==='thread'&&n[0]==='threads')?'aria-current="page"':''}>${icon(n[0]==='blueprint'?'map':n[0]==='traces'?'trace':n[0]==='automations'?'auto':n[0])}<span>${n[1]}</span>${n[0]==='inbox'&&needs().length?`<span class="count" aria-label="${needs().length} waiting on you">${needs().length}</span>`:`<kbd>g ${n[2]}</kbd>`}</button>`:'<div class="navsep"></div>').join('')+
+  `<div class="navfoot"><button class="navlink" data-act="theme">${icon('sun')}<span>Switch theme</span><kbd>\\</kbd></button><button class="navlink" data-act="keys">${icon('help')}<span>Shortcuts</span><kbd>?</kbd></button></div>`;
+  const run=THREADS.filter(t=>t.state==='running').length;
+  $('#ambient').innerHTML=`<span><span class="dot running"></span> <b>${run}</b> running</span><span><b class="sig">${needs().length}</b> waiting on you</span><span class="opt2">Today <b id="spend">${money(THREADS.reduce((a,t)=>a+t.cost,0))}</b></span><span class="opt2" title="vLLM on GB10, 3 of 4 slots in use"><span class="dot done"></span> GB10 3 of 4 slots</span><span class="opt2">Definition <b>a41c9e2</b></span>`;
+}
+function crumb(h){$('#crumb').innerHTML=h;}
+
+/* ================= Inbox ================= */
+function vInbox(){
+  crumb('Inbox');const n=needs();
+  const item=(g,i)=>{const t=T(g.thread);return `<div class="need ${g.kind==='fail'?'fail':''} nav-item" data-open="${g.id}"><div class="bar"></div><div class="body">
+    <div class="flex wrap">${origin(t)}<span class="id">${t.id}</span><span class="muted ell">${esc(t.title)}</span><span class="grow"></span><span class="faint">${g.asked}</span></div>
+    <h3>${esc(g.title)}</h3>
+    <p class="ask">${esc(g.prompt)}</p>
+    <div class="acts">${g.kind==='gate'&&g.standin?`<button class="btn primary sm" data-act="quick" data-arg="${g.id}">Accept "${esc(g.options.find(o=>o.k===g.standin.answer).label)}"</button>`:''}
+      <button class="btn sm" data-act="gate" data-arg="${g.id}">${g.kind==='fail'?'Decide':g.kind==='review'?'Review':'Answer'}</button>
+      <button class="btn ghost sm" data-go="#/thread/${t.id}">Open thread</button>
+      <span class="grow"></span>${g.standin?`<span class="muted">Stand-in confidence <b class="${g.standin.conf==='Low'?'sig':''}">${g.standin.conf}</b></span>`:''}<span class="muted">Risk <b class="${riskc(t.risk)}">${t.risk}</b></span></div>
+  </div></div>`;};
+  $('#view').innerHTML=`<div class="page"><h1 class="title">${n.length?n.length+' things need you':'Nothing needs you'}</h1>
+  <p class="lede">${n.length?'Everything else is moving by itself. Answer here, in Slack, or in the ticket. The answer lands in the same thread.':'All threads are moving or finished. New gates appear here and in the channels you linked.'}</p>
+  <div class="inbox" style="margin-top:var(--s5)">
+   <div class="stack"><section class="panel" aria-label="Waiting on you">
+     <div class="ph"><h2>Waiting on you</h2><div class="sp"><span class="faint"><kbd>j</kbd> <kbd>k</kbd> move, <kbd>Enter</kbd> answer</span></div></div>
+     ${n.length?n.map(item).join(''):`<div class="empty"><h3>Inbox clear</h3><p>Start new work with <kbd>Ctrl K</kbd>, or watch threads on the blueprint.</p><p style="margin-top:12px"><button class="btn" data-go="#/blueprint">Open the blueprint</button></p></div>`}
+     <div class="need info"><div class="bar"></div><div class="body"><div class="flex wrap"><span class="tag">Factory change</span><span class="muted">Definition PR #57 from the tuning loop</span><span class="grow"></span><span class="faint">1 h ago</span></div>
+       <h3>Promote skill tdd-green v8 to production?</h3><p class="ask">Benchmark on 12 pinned tasks: quality 0.84 against 0.78 for v7, cost down 9%. 1 validation error must be fixed first.</p>
+       <div class="acts"><button class="btn sm" data-go="#/factory">Review the change</button><button class="btn ghost sm" data-go="#/eval">See the benchmark</button></div></div></div>
+   </section></div>
+   <div class="stack">
+    <section class="panel"><div class="ph"><h2>In flight</h2><div class="sp"><button class="btn ghost sm" data-go="#/threads">All threads</button></div></div>
+     ${THREADS.filter(t=>['running','queued'].includes(t.state)).map(t=>`<button class="row" style="grid-template-columns:auto 1fr 90px" data-go="#/thread/${t.id}">${origin(t)}<span class="ell"><span class="id">${t.id}</span> ${esc(t.title)}<br><span class="muted">${t.state==='queued'?'Queued, position '+t.queue:t.stage+(t.sub?' / '+t.sub:'')+', '+STAGE_WORKER[t.sub||t.stage]}</span></span>${rail(t)}</button>`).join('')}
+    </section>
+    <section class="panel"><div class="ph"><h2>Since you were last here</h2><div class="sp faint">3 h 20 min</div></div><ul class="pb story">
+     <li><span class="faint">10:06</span><span><a data-go="#/thread/T-212">T-212</a> hit a failing test and fixed it without help.</span></li>
+     <li><span class="faint">09:55</span><span><a data-go="#/thread/T-211">T-211</a> stopped at verify after 3 tries. <span class="bad">Needs a decision.</span></span></li>
+     <li><span class="faint">09:41</span><span>You approved spec 014 for <a data-go="#/thread/T-212">T-212</a> from your phone.</span></li>
+     <li><span class="faint">08:30</span><span><a data-go="#/thread/T-207">T-207</a> opened PR #318 with a review score of 0.86.</span></li>
+     <li><span class="faint">07:12</span><span>Mara merged PR #301. <a data-go="#/thread/T-203">T-203</a> closed and its worktree was removed.</span></li>
+     <li><span class="faint">06:00</span><span>The schedule weekly-deps queued <a data-go="#/thread/T-216">T-216</a>.</span></li></ul></section>
+   </div></div></div>`;
+}
+
+/* ================= Threads ================= */
+function vThreads(){
+  crumb('Threads');
+  const fl={all:'All',mine:'Mine',need:'Waiting on me',running:'Running',done:'Finished'};
+  const list=THREADS.filter(t=>S.tfilter==='all'||(S.tfilter==='mine'&&t.owner==='You')||(S.tfilter==='need'&&['gate','review','failed'].includes(t.state))||(S.tfilter==='running'&&t.state==='running')||(S.tfilter==='done'&&t.state==='done'));
+  const cols='28px 54px minmax(180px,2.2fr) 120px minmax(150px,1.1fr) 70px 66px 96px 92px 70px';
+  const rows=list.map(t=>`<button class="row nav-item" style="grid-template-columns:${cols}" data-go="#/thread/${t.id}">
+     ${origin(t)}<span class="id">${t.id}</span><span class="ell"><b style="font-weight:600">${esc(t.title)}</b><br><span class="muted">${t.repo}, ${esc(t.ref)}</span></span>
+     ${rail(t)}<span class="ell">${state(t)}<br><span class="muted">${t.stage}${t.sub?' / '+t.sub:''}</span></span>
+     <span>${conf(t.conf)}</span><span class="${riskc(t.risk)}">${t.risk}</span><span class="hide-s"><span class="add">+${t.add}</span> <span class="del">-${t.del}</span></span>
+     <span class="hide-s">${money(t.cost)}<div class="meter ${t.cost/t.budget>.85?'hot':''}"><i style="width:${Math.min(100,t.cost/t.budget*100)}%"></i></div></span><span class="muted num">${t.upd}</span></button>`).join('');
+  const groups=[['Shaping',['intake','brainstorm','build','deepen','bug-hunt','specify']],['Building',['implement']],['Reviewing',['review']],['Pull request',['pull-request']]];
+  const board=`<div class="board">${groups.map(([g,st])=>{const ts=list.filter(t=>st.includes(t.stage));return `<div class="col"><h3><span>${g}</span><span>${ts.length}</span></h3>${ts.map(t=>`<button class="card" data-go="#/thread/${t.id}"><div class="flex">${origin(t)}<span class="id">${t.id}</span><span class="grow"></span>${conf(t.conf)}</div><p>${esc(t.title)}</p>${rail(t)}<div style="margin-top:8px">${state(t)}</div></button>`).join('')||'<p class="faint" style="padding:8px 2px">No threads here</p>'}</div>`;}).join('')}</div>`;
+  $('#view').innerHTML=`<div class="page"><div class="flex between wrap"><div><h1 class="title">Threads</h1><p class="lede">One thread is one change: one branch, one worktree, and every run, gate, artifact and cost for it.</p></div>
+   <div class="flex"><div class="seg" role="group" aria-label="View"><button aria-pressed="${S.tview==='list'}" data-act="tview" data-arg="list">List</button><button aria-pressed="${S.tview==='board'}" data-act="tview" data-arg="board">Board</button></div><button class="btn primary" data-act="cmd">New thread <kbd style="color:inherit;border-color:currentColor">n</kbd></button></div></div>
+   <div class="flex wrap" style="margin:var(--s4) 0">${Object.entries(fl).map(([k,v])=>`<button class="chip ${S.tfilter===k?'on':''}" data-act="tfilter" data-arg="${k}">${v}</button>`).join('')}<span class="grow"></span><span class="faint">${list.length} of ${THREADS.length}</span></div>
+   ${!list.length?`<div class="panel empty"><h3>No threads match this filter</h3><p>Choose another filter, or start a thread with <kbd>Ctrl K</kbd>.</p></div>`:S.tview==='list'?`<div class="panel" style="overflow:auto"><div style="min-width:980px"><div class="thead" style="grid-template-columns:${cols}"><span></span><span>Thread</span><span>Change</span><span>Position</span><span>State</span><span>Confidence</span><span>Risk</span><span class="hide-s">Diff</span><span class="hide-s">Cost of budget</span><span class="num">Updated</span></div>${rows}</div></div>`:board}</div>`;
+}
+
+/* ================= Thread detail ================= */
+function story(t){
+  if(STORY[t.id])return STORY[t.id];
+  const f=FLOWS[t.flow],i=f.indexOf(t.stage),ev=[];
+  f.slice(0,i).forEach((s,k)=>ev.push([`0${8+Math.floor(k/2)}:${k%2?'40':'10'}`,s,'done',s==='intake'?`${ORIGIN[t.origin][1]} ${t.ref} started this thread.`:`Stage ${s} finished.`,WHY[s],[['Trace','#/traces']]]));
+  const g=GATES.find(g=>g.thread===t.id&&!g.answered);
+  if(t.state==='queued')ev.push(['06:00','intake','next','Queued behind 1 other thread on this repo.','The repo limit is 2 active threads. This one starts when T-214 leaves review.',[]]);
+  else if(t.state==='done'){ev.push(['yesterday','pull-request','done',`PR !${t.pr} was opened with a review score of ${t.score}.`,WHY['pull-request'],[['Pull request','art']]]);ev.push(['07:12','pull-request','done','Mara merged the PR. The thread closed.','The cleanup automation removed the worktree and the remote branch.',[]]);}
+  else if(g)ev.push([g.asked.replace(' ago',''),t.stage,g.kind==='fail'?'fail':'gate',g.title,g.prompt,[[g.kind==='fail'?'Decide':'Answer','gate:'+g.id],['Trace','#/traces']]]);
+  else ev.push(['now',t.stage,'running',`Stage ${t.stage} is running.`,WHY[t.stage],[['Live trace','#/traces']]]);
+  return ev;
+}
+const ARTS=[['PRD','Spec 014, 9 requirements','specify','09:27'],['SDD','5 components, traceability table','specify','09:31'],['PLAN','11 tasks in 3 phases, 6 done','specify','09:35'],['Brainstorm','Why, audience, outcomes','brainstorm','09:04'],['Decisions log','7 decisions, 1 flagged','build','09:11'],['Test results','27 passed, 0 failed, coverage 87%','implement','10:21'],['Stand-in log','12 answers, 1 flagged','all stages','10:02'],['Pull request','Not opened yet','pull-request','']];
+const RUNS=[['intake','foreman','nemotron','1','1m 12s','18.2k','$0.04','','tr-2101'],['brainstorm','spec-writer','nemotron','1','6m 40s','96k','$0.22','0.90','tr-2102'],['build','spec-writer','nemotron','1','7m 55s','121k','$0.29','0.88','tr-2102'],['deepen','researcher x4','nemotron','1','7m 02s','140k','$0.31','','tr-2103'],['specify','spec-writer','sonnet','1','12m 10s','210k','$0.96','0.92','tr-2104'],['implement / red','test-engineer','nemotron','1','5m 20s','88k','$0.19','0.94','tr-2107'],['implement / green','principled-coder','nemotron','1','11m 31s','302k','$0.66','0.81','tr-2107'],['implement / green','principled-coder','nemotron','2','8m 04s and counting','231k','$0.51','','tr-2109']];
+function vThread(id,tab){
+  const t=T(id);if(!t){$('#view').innerHTML=`<div class="page"><div class="panel empty"><h3>Thread ${esc(id)} was not found</h3><p>It may have been archived. <a data-go="#/threads">Back to threads</a></p></div></div>`;return;}
+  S.tab=tab||'story';crumb(`<a data-go="#/threads">Threads</a> / ${t.id}`);
+  const f=FLOWS[t.flow],i=f.indexOf(t.stage),g=GATES.find(g=>g.thread===t.id&&!g.answered);
+  const big=`<div class="rail big" role="list" aria-label="Stages">${f.map((s,k)=>`<button role="listitem" class="${k===i?'sel':''}" data-go="#/blueprint" title="Show ${s} on the blueprint"><i class="${k<i?'done':k===i?'now '+t.state:''}"></i><span>${s}</span><small>${k<i?'done':k===i?(t.sub||STATE_WORD[t.state].toLowerCase()):STAGE_WORKER[s]}</small></button>`).join('')}</div>`;
+  const tabs=[['story','Story'],['artifacts','Artifacts'],['diff','Diff'],['runs','Runs and cost']];
+  let body='';
+  if(S.tab==='story'){let last='';body=`<div class="tl">${story(t).map(e=>{const h=e[1]!==last?`<div class="stagehead">${e[1]}</div>`:'';last=e[1];
+    return h+`<div class="ev ${e[2]==='next'?'next':''}"><span class="t">${e[0]}</span><span class="pin"><span class="dot ${e[2]==='fail'?'failed':e[2]==='next'?'':e[2]}"></span></span><div><b style="font-weight:600">${esc(e[3])}</b><p class="why">${esc(e[4])}</p>${e[5].length?`<div class="links">${e[5].map(l=>l[1].startsWith('gate:')?`<button class="btn warn sm" data-act="gate" data-arg="${l[1].slice(5)}">${l[0]}</button>`:`<button class="chip" ${l[1]==='art'?`data-go="#/thread/${t.id}/artifacts"`:l[1]==='diff'?`data-go="#/thread/${t.id}/diff"`:l[1]?`data-go="${l[1]}"`:'data-act="ext"'}>${l[0]}</button>`).join('')}</div>`:''}</div></div>`;}).join('')}</div>`;}
+  if(S.tab==='artifacts')body=`<div class="panel" style="margin-top:var(--s4)">${ARTS.map(a=>`<button class="row" style="grid-template-columns:150px 1fr 120px 60px" data-act="art" data-arg="${a[0]}"><b style="font-weight:600">${a[0]}</b><span class="muted ell">${a[1]}</span><span class="muted">${a[2]}</span><span class="faint num">${a[3]}</span></button>`).join('')}</div><p class="muted" style="margin-top:var(--s3)">Artifacts are saved by the runtime, not claimed by the agent. Test results come from the runtime running the test command.</p>`;
+  if(S.tab==='diff')body=`<div class="flex wrap" style="margin:var(--s4) 0 var(--s2)"><span class="chip on">All changes against main</span><span class="chip">Since last stage</span><span class="chip">Phase 2 only</span><span class="grow"></span><span class="muted"><span class="add">+${t.add}</span> <span class="del">-${t.del}</span> in ${t.files} files</span></div>
+   <div class="panel diff"><div class="h">src/export/routes.py  +38 -2</div>
+<div>  from fastapi import APIRouter, Depends</div><div class="d">- from .service import QuoteService</div><div class="a">+ from fastapi.responses import StreamingResponse</div><div class="a">+ from .service import QuoteService, QuoteExportService</div><div>  </div><div>  router = APIRouter(prefix="/quotes")</div><div class="a">+ </div><div class="a">+ @router.get("/export")</div><div class="a">+ def export_quotes(filters: QuoteFilters = Depends(), svc: QuoteExportService = Depends()):</div><div class="a">+     rows = svc.stream_rows(filters)</div><div class="a">+     return StreamingResponse(svc.to_xlsx(rows), media_type=XLSX_MIME,</div><div class="a">+         headers={"Content-Disposition": "attachment; filename=quotes.xlsx"})</div>
+<div class="h">src/export/service.py  +41 -9</div><div>  class QuoteExportService:</div><div class="d">-     def rows(self, filters):</div><div class="d">-         return list(self.repo.find(filters))</div><div class="a">+     def stream_rows(self, filters, page_size=500):</div><div class="a">+         cursor = None</div><div class="a">+         while True:</div><div class="a">+             page, cursor = self.repo.page(filters, cursor, page_size)</div><div class="a">+             yield from page</div><div class="a">+             if cursor is None:</div><div class="a">+                 break</div></div>`;
+  if(S.tab==='runs')body=`<div class="panel" style="margin-top:var(--s4);overflow:auto"><table><thead><tr><th>Stage</th><th>Worker</th><th>Model</th><th class="num">Try</th><th>Time</th><th class="num">Tokens</th><th class="num">Cost</th><th class="num">Score</th><th></th></tr></thead><tbody>${RUNS.map(r=>`<tr><td><b style="font-weight:600">${r[0]}</b></td><td class="muted">${r[1]}</td><td class="muted">${r[2]}</td><td class="num">${r[3]}</td><td>${r[4]}</td><td class="num">${r[5]}</td><td class="num">${r[6]}</td><td class="num">${r[7]||'<span class="faint">not scored</span>'}</td><td><button class="btn ghost sm" data-go="#/traces/${r[8]}">Trace</button></td></tr>`).join('')}</tbody></table></div>
+   <p class="muted" style="margin-top:var(--s3)">Total ${money(t.cost)} of a ${money(t.budget)} budget. When the budget runs out, the thread finishes as a draft PR. Every run is pinned to definition a41c9e2 and the skill versions it started with.</p>`;
+  let side='';
+  if(t.state==='running')side=`<div class="ph flex" style="padding:10px var(--s4);border-bottom:1px solid var(--line)"><span class="dot running"></span><b style="font-weight:600;white-space:nowrap">${STAGE_WORKER[t.sub||t.stage]}</b><span class="muted ell grow">${t.model}, omp, sandbox ${t.id.toLowerCase()}-a</span></div>
+    <div class="live" id="live" aria-live="off" aria-label="Live agent activity"></div>
+    <div class="steer"><div class="flex" style="margin-bottom:8px"><div class="seg" role="group" aria-label="Message type"><button aria-pressed="true" data-act="mode" data-arg="steer">Steer</button><button aria-pressed="false" data-act="mode" data-arg="ask">Ask aside</button></div><span class="faint" id="modehint">Applies at the next tool call</span></div>
+     <label class="sr" for="steer">Message to the agent</label><textarea id="steer" placeholder="Tell the agent what to change. Example: use the existing paginator in repo/base.py"></textarea>
+     <div class="flex" style="margin-top:8px"><button class="btn primary sm" data-act="steer">Send <kbd style="color:inherit;border-color:currentColor">Ctrl Enter</kbd></button><button class="btn sm" data-act="pause">Pause</button><button class="btn sm" data-act="retry" data-arg="${t.id}">Retry from a stage</button></div></div>`;
+  else if(g)side=`<div class="pb stack"><div><span class="tag ${g.kind==='fail'?'bad':'cand'}">${g.kind==='fail'?'Stopped':g.kind==='review'?'Your review':'Gate: '+g.name}</span><h2 style="font:600 17px/1.3 var(--font-head);margin-top:8px">${esc(g.title)}</h2><p class="muted" style="margin-top:6px">${esc(g.prompt)}</p></div>
+    <p class="quote">${esc(g.context)}</p><div class="flex wrap"><button class="btn primary" data-act="gate" data-arg="${g.id}">${g.kind==='fail'?'Decide':g.kind==='review'?'Review':'Answer'} <kbd style="color:inherit;border-color:currentColor">a</kbd></button><button class="btn" data-go="#/traces">See the trace</button></div>
+    <p class="faint">Asked ${g.asked} through ${g.via}. The sandbox is asleep and the worktree is kept, so waiting costs nothing.</p></div>`;
+  else side=`<div class="pb stack"><h2 style="font:600 15px/1.3 var(--font-head)">${t.state==='done'?'This thread is closed':'Waiting for a free slot'}</h2><p class="muted">${t.state==='done'?'The PR was merged by a person. The branch and worktree were removed. Traces, scores and artifacts stay.':'It starts when another thread on '+t.repo+' leaves its stage. You can move it up.'}</p>${t.state==='done'?`<button class="btn" data-act="bench" data-arg="${t.id}">Turn this thread into a benchmark task</button>`:`<button class="btn" data-act="bump">Run next</button>`}</div>`;
+  $('#view').innerHTML=`<div class="page fill thread"><div class="main">
+    <div class="flex wrap">${origin(t)}<span class="muted">${ORIGIN[t.origin][1]} ${esc(t.ref)}</span><span class="faint">/</span><span class="muted">${t.repo}</span><span class="faint">/</span><code class="muted">${t.branch}</code><span class="grow"></span>${state(t)}</div>
+    <h1 class="title" style="margin:8px 0 10px">${esc(t.title)}</h1>${trust(t)}
+    <div style="margin:var(--s5) 0 var(--s4)">${big}</div>
+    <div class="tabs" role="tablist">${tabs.map(([k,v],n)=>`<button class="tab" role="tab" aria-selected="${S.tab===k}" data-go="#/thread/${t.id}/${k}">${v} <kbd>${n+1}</kbd></button>`).join('')}</div>${body}</div>
+   <aside class="side" aria-label="Agent and actions">${side}</aside></div>`;
+  if(t.state==='running'){S.live=LIVE.slice(0,7);S.livei=7;paintLive();}
+}
+function paintLive(){const el=$('#live');if(!el)return;el.innerHTML=S.live.map(l=>l[0]==='k'?`<div><span class="k">${l[1].padEnd(6)}</span>${esc(l[2])}</div>`:`<div class="m">${esc(l[1])}</div>`).join('');el.scrollTop=el.scrollHeight;}
+setInterval(()=>{const t=T('T-212');t.cost+=.01;const sp=$('#spend');if(sp)sp.textContent=money(THREADS.reduce((a,x)=>a+x.cost,0));
+  if(!$('#live'))return;S.live.push(LIVE[S.livei%LIVE.length]);S.livei++;if(S.live.length>40)S.live.shift();paintLive();},1900);
+</script>
+<script>
+"use strict";
+/* ================= Traces ================= */
+const TRACES=[
+ ['tr-2109','T-212','implement / green, try 2','8m 04s','$0.51','live','tdd-green v7',null],
+ ['tr-2107','T-212','implement / green, try 1','11m 31s','$0.66','ok','tdd-green v7',.81],
+ ['tr-2090','T-211','implement / verify, try 3','4m 12s','$0.38','fail','spec-execution v12',.41],
+ ['tr-2088','T-211','implement / green, try 3','14m 50s','$1.92','fail','tdd-green v7',.38],
+ ['tr-2071','T-214','review, 5 lenses','6m 03s','$0.74','live','review-rulebooks v4',null],
+ ['tr-2104','T-212','specify','12m 10s','$0.96','ok','spec-prd-generator v9',.92],
+ ['tr-2052','T-207','implement / green, try 2','9m 44s','$0.71','fail','tdd-green v7',.52],
+ ['tr-2031','T-203','bug-hunt','5m 18s','$0.33','ok','bug-hunt v3',.95]];
+const TF={all:'All',fail:'Failed a scorer',err:'Has errors',skill:'Uses tdd-green v7',live:'Live'};
+// depth, kind, name, start s, duration s, tokens, cost, note
+const SPANS=[
+ [0,'agent','invoke_workflow coding-factory',0,484,'','','Root span. One trace per run. Blueprint digest 9f3c21.'],
+ [1,'agent','invoke_agent implement-lead',0,484,'','','Drives the implement scope.'],
+ [2,'chat','chat nemotron',2,9,'4.1k in, 0.3k out','$0.01','Decided to enter green for phase 2 with the red output attached.'],
+ [2,'tool','execute_tool transition_stage',11,1,'','','implement/red to implement/green. Legal edge. The edge judge agreed.'],
+ [2,'agent','invoke_agent principled-coder',13,405,'','','Child run in sandbox t-212-a.'],
+ [3,'tool','execute_tool load_skill tdd-green',14,1,'','','Version v7, digest 5be0a9, label production.'],
+ [3,'chat','chat nemotron',16,22,'18.4k in, 1.1k out','$0.04','Plan: add the export route, stream rows, set the content type.'],
+ [3,'tool','execute_tool edit',41,2,'','','src/export/routes.py +38 -2'],
+ [3,'err','execute_tool bash',45,14,'','','pytest tests/export -q, exit code 1'],
+ [3,'chat','chat nemotron',60,31,'21.0k in, 1.6k out','$0.05','Read the failure. Excel rejects the date format. Will use ISO dates with a number format.'],
+ [3,'tool','execute_tool edit',92,2,'','','src/export/service.py +6 -4'],
+ [3,'tool','execute_tool bash',96,13,'','','pytest tests/export -q, exit code 0'],
+ [3,'gate','blackarc.hook beforeShellExecution',112,1,'','','Denied: git push origin main. Policy never-push-default. The run continued.'],
+ [3,'chat','chat nemotron',116,40,'24.7k in, 2.2k out','$0.06','Next task T-008: download endpoint.'],
+ [3,'tool','execute_tool edit',158,3,'','','src/export/schemas.py +14 -0'],
+ [3,'tool','execute_tool bash',164,15,'','','ruff check, then pytest, exit code 0'],
+ [3,'chat','chat nemotron',182,236,'61.3k in, 5.0k out','$0.14','Tasks T-008 and T-009. Still streaming.'],
+ [2,'tool','blackarc.check run_tests',420,30,'','','The runtime ran the test command itself. 27 passed.'],
+ [1,'score','blackarc.score Procedure Compliance',455,22,'9.2k in, 0.4k out','$0.02','Label: mostly followed. Score 0.75. Tests ran after each task.']];
+const KC={chat:'var(--arc)',tool:'var(--ok)',err:'var(--bad)',gate:'var(--signal)',agent:'var(--line-strong)',score:'var(--muted)'};
+function vTraces(id){
+  if(id)S.trace=id;crumb('Traces');S.tf=S.tf||'all';
+  const list=TRACES.filter(r=>S.tf==='all'||(S.tf==='fail'&&r[7]!=null&&r[7]<.6)||(S.tf==='err'&&r[5]==='fail')||(S.tf==='skill'&&r[6]==='tdd-green v7')||(S.tf==='live'&&r[5]==='live'));
+  const tr=TRACES.find(r=>r[0]===S.trace)||TRACES[0],sp=SPANS[S.span];
+  const wf=S.cmp?`<div class="pb"><h2 style="font:600 16px/1.3 var(--font-head)">Compare two runs of the same stage</h2><p class="muted" style="margin:4px 0 var(--s4)">Same thread, same inputs. Differences are marked.</p>
+    <div class="panel"><table><thead><tr><th></th><th>tr-2107, try 1</th><th>tr-2109, try 2</th></tr></thead><tbody>
+    <tr><td class="muted">Result</td><td>Finished, score 0.81</td><td class="arc">Running</td></tr><tr><td class="muted">Model</td><td>nemotron on GB10</td><td>nemotron on GB10</td></tr>
+    <tr><td class="muted">Skill</td><td>tdd-green v7</td><td>tdd-green v7</td></tr><tr><td class="muted">Input change</td><td>none</td><td class="sig">+ failing test output from verify</td></tr>
+    <tr><td class="muted">Tool calls</td><td>41</td><td>29 so far</td></tr><tr><td class="muted">Tool errors</td><td class="bad">3</td><td>1</td></tr>
+    <tr><td class="muted">Tokens</td><td>302k</td><td>231k</td></tr><tr><td class="muted">Cost</td><td>$0.66</td><td>$0.51</td></tr>
+    <tr><td class="muted">First wrong turn</td><td>Span 14: wrote dates as strings</td><td>none found</td></tr></tbody></table></div></div>`
+   :`<div style="padding:var(--s3) 0">${SPANS.map((s,i)=>`<button class="span ${i===S.span?'sel':''}" data-act="span" data-arg="${i}"><span class="nm" style="padding-left:${s[0]*14}px"><span class="sk" style="background:${KC[s[1]]}"></span>${esc(s[2])}</span><span class="lane"><i class="${s[1]}" style="left:${s[3]/484*100}%;width:${s[4]/484*100}%"></i></span><span class="num muted">${s[4]}s</span></button>`).join('')}</div>`;
+  $('#view').innerHTML=`<div class="page fill traces"><div class="list"><div class="pb flex wrap" style="border-bottom:1px solid var(--line)">${Object.entries(TF).map(([k,v])=>`<button class="chip ${S.tf===k?'on':''}" data-act="tf" data-arg="${k}">${v}</button>`).join('')}</div>
+    ${list.map(r=>`<button class="row nav-item ${r[0]===tr[0]?'cur':''}" style="grid-template-columns:1fr auto" data-go="#/traces/${r[0]}"><span class="ell"><span class="id">${r[1]}</span> ${r[2]}<br><span class="muted">${r[6]}, ${r[3]}</span></span><span class="num">${r[5]==='live'?'<span class="arc">live</span>':r[7]!=null?`<b class="${r[7]<.6?'bad':''}">${r[7].toFixed(2)}</b>`:''}<br><span class="muted">${r[4]}</span></span></button>`).join('')||'<div class="empty"><h3>No traces match</h3><p>Clear the filter to see all runs.</p></div>'}</div>
+   <div><div class="flex wrap" style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1"><b style="font:600 15px var(--font-head)">${tr[0]}</b><a data-go="#/thread/${tr[1]}">${tr[1]}</a><span class="muted">${tr[2]}, ${tr[3]}, ${tr[4]}</span><span class="grow"></span>
+     <button class="btn sm ${S.cmp?'primary':''}" data-act="cmp">${S.cmp?'Back to waterfall':'Compare runs'} <kbd style="color:inherit;border-color:currentColor">c</kbd></button><button class="btn sm" data-act="bench" data-arg="${tr[0]}">Add to benchmark</button></div>${wf}</div>
+   <aside class="detail" aria-label="Span detail"><div class="pb stack"><div><span class="tag ${sp[1]==='err'?'bad':''}">${sp[1]==='err'?'tool error':sp[1]==='gate'?'hook decision':sp[1]}</span><h2 style="font:600 16px/1.3 var(--font-head);margin-top:8px">${esc(sp[2])}</h2></div>
+     <p>${esc(sp[7])}</p>
+     <dl class="kv"><dt>Started</dt><dd>+${sp[3]}s</dd><dt>Duration</dt><dd>${sp[4]}s</dd>${sp[5]?`<dt>Tokens</dt><dd>${sp[5]}</dd><dt>Cost</dt><dd>${sp[6]}</dd>`:''}<dt>Worker</dt><dd>${sp[0]>=3?'principled-coder':'implement-lead'}</dd><dt>Model</dt><dd>nemotron on GB10, omp 18.18</dd><dt>Skill</dt><dd><a data-go="#/registry/tdd-green">tdd-green v7</a></dd><dt>Stage prompt</dt><dd>stages/green.md, digest 77ad10</dd><dt>Definition</dt><dd>a41c9e2</dd></dl>
+     ${sp[1]==='err'?`<div class="panel diff"><div class="h">Output</div><div>FAILED tests/export/test_xlsx.py::test_date_cells</div><div class="d">E  ValueError: cannot convert '12/24/26' to Excel date</div><div>1 failed, 23 passed in 3.0s</div></div>`:sp[1]==='chat'?`<div class="panel diff"><div class="h">Input, 3 messages. Output, 1 message and 2 tool calls.</div><div>system   stages/green.md + tdd-green v7</div><div>user     Tasks T-007 to T-010, red output</div><div class="a">assistant ${esc(sp[7]).slice(0,44)}</div></div>`:''}
+     <div class="flex wrap"><button class="btn sm" data-act="ext">Copy link</button><button class="btn sm" data-go="#/registry/tdd-green">Open the skill</button><button class="btn sm" data-act="scorespan">Score this span</button></div>
+     <p class="faint">Thread to stage to this call took two clicks. Use <kbd>j</kbd> <kbd>k</kbd> to step through spans.</p></div></aside></div>`;
+}
+
+/* ================= Blueprint ================= */
+const NODES={intake:[40,110],brainstorm:[230,30],build:[400,30],deepen:[570,30],'bug-hunt':[400,190],specify:[790,110],red:[130,380],green:[300,380],verify:[470,380],review:[680,380],'pull-request':[850,380]};
+const NGATES={intake:['size-the-work'],brainstorm:['why-questions'],build:['design-decision'],specify:['approve-spec'],'bug-hunt':['confirm-root-cause']};
+const EDGES=[['intake','brainstorm','flow is full'],['intake','specify','flow is lean'],['intake','bug-hunt','flow is bug'],['brainstorm','build',''],['build','deepen',''],['deepen','specify',''],['bug-hunt','specify','verdict is confirmed'],['specify','red','approve-spec approves'],['red','green',''],['green','verify',''],['verify','red','more phases remain'],['verify','review','all phases are done'],['review','green','blocking findings and fix rounds under 2'],['review','pull-request','verdict is pass, or 2 fix rounds are used']];
+const NW=118,NH=46;
+function vBlueprint(){
+  crumb('Blueprint');
+  const path=(a,b)=>{const [ax,ay]=NODES[a],[bx,by]=NODES[b];
+    if(by>ay+150)return `M${ax+NW/2} ${ay+NH}C${ax+NW/2} ${ay+NH+130},${bx+NW/2} ${by-150},${bx+NW/2} ${by}`;
+    if(bx<ax){const d=a==='review'?96:60;return `M${ax+NW/2} ${ay+NH}C${ax+NW/2} ${ay+NH+d},${bx+NW/2} ${by+NH+d},${bx+NW/2} ${by+NH}`;}
+    const x1=ax+NW,y1=ay+NH/2,x2=bx,y2=by+NH/2,m=(x2-x1)/2;return `M${x1} ${y1}C${x1+m} ${y1},${x2-m} ${y2},${x2} ${y2}`;};
+  const here=n=>THREADS.filter(t=>(t.sub||t.stage)===n&&t.state!=='done');
+  const fill=s=>({running:'var(--arc)',gate:'var(--signal)',review:'var(--signal)',failed:'var(--bad)',queued:'var(--faint)'}[s]);
+  const svg=`<svg viewBox="0 0 1040 540" role="img" aria-label="Blueprint graph with live threads">
+   <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--line-strong)"/></marker></defs>
+   <rect class="scope" x="108" y="316" width="502" height="190" rx="8"/><text class="elabel" x="120" y="336">implement, a nested scope driven by implement-lead</text>
+   <circle cx="14" cy="133" r="5" fill="var(--muted)"/><path class="edge" d="M19 133H40" marker-end="url(#ah)"/>
+   <path class="edge" d="M${850+NW} 403H1000" marker-end="url(#ah)"/><circle cx="1010" cy="403" r="8" fill="none" stroke="var(--muted)" stroke-width="1.5"/><circle cx="1010" cy="403" r="4" fill="var(--muted)"/><text class="elabel" x="1000" y="428">end</text>
+   ${EDGES.map((e,i)=>`<g><path class="edge ${S.bpSel==='e'+i?'sel':''}" d="${path(e[0],e[1])}" marker-end="url(#ah)"/><path class="ehit" d="${path(e[0],e[1])}" fill="none" stroke="transparent" stroke-width="14" data-act="bpsel" data-arg="e${i}"><title>${e[0]} to ${e[1]}${e[2]?': when '+e[2]:''}</title></path></g>`).join('')}
+   ${Object.entries(NODES).map(([n,[x,y]])=>`<g class="node ${S.bpSel===n?'sel':''}" data-act="bpsel" data-arg="${n}" tabindex="0" role="button" aria-label="Stage ${n}, ${here(n).length} threads"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="5"/><text x="${x+10}" y="${y+19}">${n}</text><text class="w" x="${x+10}" y="${y+35}">${STAGE_WORKER[n]}</text>${NGATES[n]?`<path d="M${x+NW-16} ${y+8}l5 5-5 5-5-5z" fill="var(--signal)"><title>Human gate: ${NGATES[n][0]}</title></path>`:''}</g>`).join('')}
+   ${Object.keys(NODES).map(n=>here(n).map((t,k)=>{const [x,y]=NODES[n];const up=y<100||y>300;return `<g class="tok ${t.state}" data-go="#/thread/${t.id}"><title>${t.id} ${esc(t.title)}</title><circle cx="${x+14+k*52}" cy="${up?y-14:y+NH+16}" r="6" fill="${fill(t.state)}"/><text x="${x+24+k*52}" y="${up?y-10:y+NH+20}">${t.id}</text></g>`;}).join('')).join('')}
+  </svg>`;
+  let insp='';
+  if(S.bpSel[0]==='e'&&EDGES[+S.bpSel.slice(1)]){const e=EDGES[+S.bpSel.slice(1)];insp=`<div class="pb stack"><div><span class="tag">Transition</span><h2 style="font:600 17px/1.3 var(--font-head);margin-top:8px">${e[0]} to ${e[1]}</h2></div>
+    <dl class="kv"><dt>When</dt><dd>${S.bpEdit?`<input style="width:100%;background:var(--bg);border:1px solid var(--line-strong);border-radius:3px;padding:4px 6px" value="${esc(e[2]||'always')}">`:esc(e[2]||'Always. No condition.')}</dd><dt>Taken, 30 days</dt><dd>${40+e[0].length*7} times</dd><dt>Judge agreed</dt><dd>96% of the time</dd><dt>Sent to a person</dt><dd>2 times, no edge matched</dd></dl>
+    <p class="muted">The driver proposes the move. The runtime checks it is a legal edge, then an edge judge checks the condition. If they disagree, a person decides.</p></div>`;}
+  else{const n=S.bpSel,h=here(n),all=THREADS.filter(t=>t.stage===n&&t.state!=='done');const hh=h.length?h:all;insp=`<div class="pb stack"><div><span class="tag">${['red','green','verify'].includes(n)?'Stage in implement':'Stage'}</span><h2 style="font:600 17px/1.3 var(--font-head);margin-top:8px">${n}</h2><p class="muted" style="margin-top:4px">${WHY[n]||WHY.implement}</p></div>
+    <dl class="kv"><dt>Worker</dt><dd>${S.bpEdit?`<select style="background:var(--bg);border:1px solid var(--line-strong);border-radius:3px;padding:3px"><option>${STAGE_WORKER[n]}</option><option>foreman</option><option>principled-coder</option></select>`:STAGE_WORKER[n]+(STAGE_WORKER[n]==='foreman'?', runs inline':', runs as a child')}</dd><dt>Prompt</dt><dd><a data-go="#/factory">stages/${n}.md</a></dd><dt>Gates</dt><dd>${NGATES[n]?NGATES[n].map(g=>`<span class="tag cand">${g}</span>`).join(' ')+' <span class="muted">Stand-in first, then a person if flagged</span>':'None'}</dd><dt>Median time</dt><dd>${3+n.length} min</dd><dt>Median cost</dt><dd>${money(.12*n.length)}</dd><dt>Score, 30 days</dt><dd>0.${70+n.length*2}</dd><dt>Leaves to</dt><dd>${EDGES.filter(e=>e[0]===n).map(e=>e[1]).join(', ')||'end'}</dd></dl>
+    <div><h3 style="font:600 13px var(--font-head);color:var(--muted);margin-bottom:6px">Threads here now</h3>${hh.length?hh.map(t=>`<button class="row" style="grid-template-columns:auto 1fr;padding:8px 0" data-go="#/thread/${t.id}"><span class="dot ${t.state}"></span><span class="ell"><span class="id">${t.id}</span> ${esc(t.title)}<br><span class="muted">${STATE_WORD[t.state]}, here for ${t.upd==='now'?'8 min':t.upd}</span></span></button>`).join(''):'<p class="faint">No threads at this stage.</p>'}</div>
+    ${n==='verify'?'<p class="sig">Pile-up: 31% of threads visit verify 3 times. See traces that failed here.</p><button class="btn sm" data-go="#/traces">Open failing traces</button>':''}</div>`;}
+  $('#view').innerHTML=`<div class="page fill bp"><div style="display:flex;flex-direction:column;min-width:0"><div class="flex wrap" style="padding:var(--s3) var(--s4);border-bottom:1px solid var(--line)"><b style="font:600 15px var(--font-head)">coding-factory</b><span class="muted">${S.bpEdit?'Editing on branch edit/blueprint. Threads in flight keep a41c9e2.':'Applied definition a41c9e2. Live.'}</span><span class="grow"></span>
+     <span class="flex muted hide-s"><span class="dot running"></span>running <span class="dot gate"></span>waiting on a person <span class="dot failed"></span>stopped <span class="dot"></span>queued</span>
+     <div class="seg"><button aria-pressed="${!S.bpEdit}" data-act="bpedit" data-arg="0">Live</button><button aria-pressed="${S.bpEdit}" data-act="bpedit" data-arg="1">Edit</button></div>${S.bpEdit?'<button class="btn primary sm" data-act="bppr">Open change as a PR</button>':''}</div>
+    <div class="canvas" style="flex:1">${svg}</div></div><aside class="insp" aria-label="Inspector">${insp}</aside></div>`;
+}
+
+/* ================= Gate drawer ================= */
+function openDrawer(h){$('#drawer').innerHTML=h;$('#drawer').classList.add('on');$('#scrim').classList.add('on');const f=$('#drawer button, #drawer textarea');f&&f.focus();}
+function closeAll(){$('#drawer').classList.remove('on');$('#cmdk').classList.remove('on');$('#scrim').classList.remove('on');S.gate=null;}
+function openGate(id){const g=GATES.find(x=>x.id===id);if(!g||g.answered)return;const t=T(g.thread);S.gate=id;S.choice=g.standin?g.standin.answer:null;
+  openDrawer(`<div class="dh">${origin(t)}<span class="id">${t.id}</span><span class="muted ell grow">${esc(t.title)}</span><button class="btn ghost sm" data-act="close" aria-label="Close">Close <kbd>Esc</kbd></button></div>
+   <div class="db stack"><div><span class="tag ${g.kind==='fail'?'bad':'cand'}">${g.kind==='fail'?'Stopped at '+g.stage:g.kind==='review'?'Your review':'Gate '+g.name+' at '+g.stage}</span><h2 style="font:600 20px/1.25 var(--font-head);margin-top:10px">${esc(g.title)}</h2><p style="margin-top:6px">${esc(g.prompt)}</p></div>
+    ${trust(t)}<div><h3 class="muted" style="font:600 13px var(--font-head);margin-bottom:6px">What you need to know</h3><p class="quote">${esc(g.context)}</p><div class="flex wrap" style="margin-top:8px"><button class="chip" data-go="#/thread/${t.id}/artifacts">Read the ${g.kind==='gate'&&g.stage==='specify'?'spec':'artifacts'}</button><button class="chip" data-go="#/thread/${t.id}/diff">Diff</button><button class="chip" data-go="#/traces">Trace</button></div></div>
+    ${g.standin?`<div class="panel pb"><div class="flex"><b style="font-weight:600">The Stand-in would answer: ${esc(g.options.find(o=>o.k===g.standin.answer).label)}</b><span class="grow"></span><span class="muted" style="white-space:nowrap">Confidence <b class="${g.standin.conf==='Low'?'sig':''}">${g.standin.conf}</b></span></div><p class="muted" style="margin-top:4px">${esc(g.standin.why)}</p></div>`:''}
+    <div role="radiogroup" aria-label="Your answer">${g.options.map((o,i)=>`<button class="choice" role="radio" aria-checked="${S.choice===o.k}" data-act="choose" data-arg="${o.k}"><kbd>${i+1}</kbd><span><b style="font-weight:600">${esc(o.label)}</b><br><span class="muted">${esc(o.desc)}</span></span></button>`).join('')}</div>
+    <div><label for="gnote" class="muted">Note for the agent (optional)</label><textarea id="gnote" style="width:100%;min-height:64px;margin-top:6px;background:var(--bg);border:1px solid var(--line-strong);border-radius:3px;padding:8px" placeholder="Add detail. It is stored with your answer and shown in the thread."></textarea></div></div>
+   <div class="df"><button class="btn primary" data-act="submitgate">Send answer <kbd style="color:inherit;border-color:currentColor">Ctrl Enter</kbd></button><button class="btn" data-go="#/thread/${t.id}">Open thread</button><span class="faint">Also posted to ${g.via}. Your name and the spec revision are recorded.</span></div>`);}
+function submitGate(){const g=GATES.find(x=>x.id===S.gate);if(!g)return;if(!S.choice){toast('Choose an answer first');return;}const t=T(g.thread),o=g.options.find(x=>x.k===S.choice);
+  g.answered=S.choice;
+  if(g.kind==='review'&&S.choice==='open'){t.state='review';toast('PR #318 opens on GitHub. The item stays linked to the thread.');}
+  else if(S.choice==='stop'||S.choice==='draft'){t.state='review';t.stage='pull-request';t.sub=null;toast(`${t.id}: ${o.label}. A draft PR is opening.`);}
+  else{t.state='running';t.upd='now';if(g.kind==='review'){t.stage='implement';t.sub='green';}toast(`Answer sent. ${t.id} is running again.`);}
+  closeAll();render();}
+
+/* ================= Registry ================= */
+const REG={skills:[
+ ['tdd-green','Write the smallest code that passes the failing tests, one task at a time.','v7','principled-coder','implement / green',312,.78],
+ ['spec-prd-generator','Write requirements in EARS form with stable ids.','v9','spec-writer','specify',148,.92],
+ ['bug-hunt','Locate, reproduce, find the root cause, check the blast radius.','v3','bug-hunter','bug-hunt',61,.90],
+ ['review-rulebooks','Six rulebooks, one per review lens. Findings must cite a rule id.','v4','code-reviewer','review',204,.84],
+ ['brainstorming','Ask the WHY questions and record purpose and audience.','v5','spec-writer','brainstorm',97,.88],
+ ['spec-execution','Plan waves, check file collisions, track task state.','v12','implement-lead','implement',318,.86],
+ ['screenshots','Before and after screenshots when UI files change.','v2','foreman','pull-request',44,.71]],
+ tools:[
+ ['run_tests','Runtime check. Runs the repo test command and stores the exit code.','v3','runtime','implement / verify',920,.99],
+ ['transition_stage','Propose a move to the next stage. The runtime checks the edge.','v2','foreman, implement-lead','all scopes',2140,.96],
+ ['bash','Shell in the sandbox. Guarded by the never-merge hook.','v6','all workers','all stages',18400,.97],
+ ['edit','Edit files in the worktree. Write scope per worker.','v4','coder, test-engineer, spec-writer','most stages',9100,.98],
+ ['jira_card','Read a card and post comments.','v2','foreman','intake, pull-request',212,.99],
+ ['gh_pr_create','Open a pull request. It cannot merge.','v5','foreman','pull-request',88,1],
+ ['servicenow','MCP server. Read incidents, add work notes.','v1','foreman','intake',39,.95]]};
+const VERS=[['v8','candidate','1 h ago','tuning loop, PR #57','24 benchmark trials',.84,'3a91fe'],['v7','production','12 days ago','Mara L.','312 runs',.78,'5be0a9'],['v6','','5 weeks ago','You','540 runs',.71,'c20d44'],['v5','','9 weeks ago','You','388 runs',.69,'91b7e0']];
+const SKDIFF=[[' ','## Green step'],[' ','1. Read the failing test output first.'],['d','2. Write code until the test passes.'],['a','2. Change the smallest unit that makes ONE failing test pass.'],['a','3. Run only that test. Then run the full suite.'],[' ','4. Do not edit test files.'],['d','5. If a test fails 3 times, stop.'],['a','5. If the same assertion fails twice, re-read the fixture data'],['a','   types before changing code. Dates and decimals are the usual cause.'],['a','6. If a test fails 3 times, stop and report the assertion text.'],[' ','7. Paste the full test output in your result.']];
+function vRegistry(name){
+  crumb('Skills and tools');if(name)S.reg=name;
+  const items=REG[S.regTab],it=REG.skills.concat(REG.tools).find(r=>r[0]===S.reg)||items[0],isT=S.reg==='tdd-green';
+  const side=(k)=>`<div class="diff"><div class="h">${S.reg} ${k==='a'?S.va:S.vb}${(k==='a'?S.va:S.vb)==='v8'?', candidate':(k==='a'?S.va:S.vb)==='v7'?', production':''}</div>${SKDIFF.filter(l=>l[0]===' '||l[0]===(k==='a'?'d':'a')).map(l=>`<div class="${l[0]===' '?'':l[0]}">${l[0]==='d'?'- ':l[0]==='a'?'+ ':'  '}${esc(l[1])}</div>`).join('')}</div>`;
+  $('#view').innerHTML=`<div class="page fill two"><div class="list"><div class="tabs" style="padding:0 var(--s2)"><button class="tab" aria-selected="${S.regTab==='skills'}" data-act="regtab" data-arg="skills">Skills ${REG.skills.length}</button><button class="tab" aria-selected="${S.regTab==='tools'}" data-act="regtab" data-arg="tools">Tools ${REG.tools.length}</button></div>
+    ${items.map(r=>`<button class="row nav-item ${r[0]===it[0]?'cur':''}" style="grid-template-columns:1fr auto" data-go="#/registry/${r[0]}"><span class="ell"><b style="font-weight:600">${r[0]}</b> <span class="muted">${r[2]}</span>${r[0]==='tdd-green'?' <span class="tag cand">v8 candidate</span>':''}<br><span class="muted">${r[3]}</span></span><span class="num">${r[6].toFixed(2)}</span></button>`).join('')}</div>
+   <div class="detail stack"><div class="flex wrap between"><div><h1 class="title">${it[0]}</h1><p class="lede">${it[1]}</p></div>${isT?`<div class="flex"><button class="btn" data-go="#/eval">Benchmark v8 against v7</button><button class="btn primary" data-act="promote">Promote v8</button></div>`:''}</div>
+    <dl class="kv" style="max-width:640px"><dt>Production version</dt><dd>${it[2]} <span class="tag prod">production</span></dd><dt>Used by</dt><dd>${it[3]}</dd><dt>Stages</dt><dd>${it[4]}</dd><dt>Runs, 30 days</dt><dd>${it[5].toLocaleString()}</dd><dt>Score, 30 days</dt><dd>${it[6].toFixed(2)}</dd><dt>Source</dt><dd><a data-go="#/factory">${S.regTab==='skills'||isT?'skills/'+it[0]+'/SKILL.md':'tools/'+it[0]+'.yaml'}</a></dd></dl>
+    ${isT?`<section class="panel"><div class="ph"><h2>Versions</h2><div class="sp muted">Pick two to compare. Each run is pinned to the version it started with.</div></div><table><thead><tr><th>A</th><th>B</th><th>Version</th><th>Changed</th><th>By</th><th>Evidence</th><th class="num">Score</th><th>Score by version</th></tr></thead><tbody>
+     ${VERS.map(v=>`<tr class="${v[0]===S.vb?'win':''}"><td><input type="radio" name="va" aria-label="Compare ${v[0]} as A" ${S.va===v[0]?'checked':''} data-act="va" data-arg="${v[0]}"></td><td><input type="radio" name="vb" aria-label="Compare ${v[0]} as B" ${S.vb===v[0]?'checked':''} data-act="vb" data-arg="${v[0]}"></td><td><b style="font-weight:600">${v[0]}</b> ${v[1]?`<span class="tag ${v[1]==='production'?'prod':'cand'}">${v[1]}</span>`:''} <code class="faint">${v[6]}</code></td><td class="muted">${v[2]}</td><td class="muted">${v[3]}</td><td class="muted">${v[4]}</td><td class="num"><b>${v[5].toFixed(2)}</b></td><td><div class="meter" style="width:120px"><i style="width:${v[5]*100}%;background:${v[0]===S.vb?'var(--arc)':'var(--muted)'}"></i></div></td></tr>`).join('')}</tbody></table></section>
+    <section class="panel"><div class="ph"><h2>Diff, ${S.va} against ${S.vb}</h2><div class="sp"><span class="muted">Score ${VERS.find(v=>v[0]===S.va)[5].toFixed(2)} to ${VERS.find(v=>v[0]===S.vb)[5].toFixed(2)}</span><button class="btn ghost sm" data-go="#/traces">Failing traces on ${S.va}</button></div></div><div class="split">${side('a')}${side('b')}</div></section>`
+    :`<section class="panel empty"><h3>One version is in use</h3><p>${it[0]} ${it[2]} has no candidate. Edit it in the factory repo, and the new version appears here for comparison.</p><p style="margin-top:12px"><button class="btn" data-go="#/registry/tdd-green">See a skill with a candidate</button></p></section>`}</div></div>`;
+}
+
+/* ================= Evaluate ================= */
+const CFG=[['A','nemotron on GB10','omp','tdd-green v7',.78,'9 of 12','$0.58','9m 10s','Current production'],['B','nemotron on GB10','omp','tdd-green v8',.84,'10 of 12','$0.53','8m 20s','Best value'],['C','sonnet in cloud','omp','tdd-green v7',.88,'11 of 12','$1.94','5m 40s',''],['D','sonnet in cloud','claude-code','tdd-green v8',.91,'11 of 12','$2.31','5m 05s','Highest quality']];
+const GRID=['gggggpgfgggf','ggggggggpggf','gggggggggggp','ggggggggggpg'];
+const SCORERS=[['Task Compliance','whole task',.91,100,.7,[8,9,9,8,9,9,9]],['Code Quality','principled-coder',.82,100,.7,[7,8,7,8,8,9,8]],['Procedure Compliance','stage green',.77,100,.75,[9,8,8,7,6,7,8]],['Stage Transition Compliance','whole task',.96,10,.9,[9,9,10,9,10,10,10]],['Efficiency','whole task',.68,50,.6,[6,7,6,7,7,6,7]],['Stand-in Agreement','stand-in',.74,100,.7,[6,6,7,7,8,7,7]]];
+function vEval(tab){
+  crumb('Evaluate');if(tab)S.evalTab=tab;
+  const sc=SCORERS.find(s=>s[0]===S.scorer);
+  const bench=`<div class="flex wrap between"><div><h1 class="title">implement-green</h1><p class="lede">12 pinned tasks from real threads, 3 repetitions each, same starting commit. Four setups compared.</p></div><div class="flex"><button class="btn" data-act="runbench">Run again</button><button class="btn" data-act="ext">Add a setup</button></div></div>
+   <div class="panel pb" style="border-color:var(--arc);background:var(--arc-wash)"><div class="flex wrap"><div class="grow"><b style="font:600 16px var(--font-head)">Recommended: setup B. Keep the local model, promote tdd-green v8.</b><p class="muted" style="margin-top:4px;max-width:80ch">B gains 0.06 quality over production and costs 9% less. D is the best on quality, but each task costs 4 times more. Use D only for threads marked high risk.</p></div><button class="btn primary" data-act="promote">Promote B</button></div></div>
+   <section class="panel" style="overflow:auto"><div class="ph"><h2>Setups</h2></div><table><thead><tr><th></th><th>Model</th><th>Harness</th><th>Skill</th><th class="num">Quality</th><th class="num">Passed</th><th class="num">Cost per task</th><th class="num">Median time</th></tr></thead><tbody>${CFG.map(c=>`<tr class="${c[0]==='B'?'win':''}"><td><b>${c[0]}</b> ${c[8]?`<span class="tag ${c[0]==='A'?'prod':c[0]==='B'?'cand':''}">${c[8]}</span>`:''}</td><td>${c[1]}</td><td class="muted">${c[2]}</td><td class="muted">${c[3]}</td><td class="num"><b>${c[4].toFixed(2)}</b></td><td class="num">${c[5]}</td><td class="num">${c[6]}</td><td class="num">${c[7]}</td></tr>`).join('')}</tbody></table></section>
+   <div class="split" style="gap:var(--s4)"><section class="panel"><div class="ph"><h2>Quality against cost</h2></div><div class="pb"><svg class="scatter" style="max-width:520px" viewBox="0 0 420 200" role="img" aria-label="Scatter chart of quality against cost per task for four setups">
+      <line x1="40" y1="170" x2="410" y2="170"/><line x1="40" y1="10" x2="40" y2="170"/><line x1="40" y1="106" x2="410" y2="106" stroke-dasharray="3 4"/><line x1="40" y1="42" x2="410" y2="42" stroke-dasharray="3 4"/>
+      <text x="6" y="174">0.70</text><text x="6" y="110">0.80</text><text x="6" y="46">0.90</text><text x="40" y="190">$0</text><text x="190" y="190">$1.25 per task</text><text x="378" y="190">$2.50</text>
+      ${CFG.map(c=>{const x=40+parseFloat(c[6].slice(1))/2.5*370,y=170-(c[4]-.7)/.25*160;return `<circle cx="${x}" cy="${y}" r="${c[0]==='B'?7:5}" fill="${c[0]==='B'?'var(--arc)':'var(--muted)'}"/><text x="${x+10}" y="${y+4}" style="fill:var(--text);font-weight:600">${c[0]}</text>`;}).join('')}</svg></div></section>
+   <section class="panel" style="border-left:1px solid var(--line)"><div class="ph"><h2>Each task, each setup</h2><div class="sp muted"><span class="cell" style="width:10px;height:10px"></span> pass <span class="cell p" style="width:10px;height:10px"></span> partial <span class="cell f" style="width:10px;height:10px"></span> fail</div></div><div class="pb">${GRID.map((r,i)=>`<div class="flex"><b style="width:20px">${CFG[i][0]}</b>${[...r].map((c,k)=>`<button class="cell ${c==='p'?'p':c==='f'?'f':''}" data-go="#/traces" title="Task ${k+1}, setup ${CFG[i][0]}: ${c==='g'?'pass':c==='p'?'partial':'fail'}. Open the trial trace." aria-label="Task ${k+1} setup ${CFG[i][0]} ${c==='g'?'pass':c==='p'?'partial':'fail'}"></button>`).join('')}</div>`).join('')}<p class="muted" style="margin-top:10px">Task 12 fails on every local setup: decimal rounding in discount tables. The same cause stopped <a data-go="#/thread/T-211">T-211</a>.</p></div></section></div>`;
+  const scor=`<div class="flex wrap between"><div><h1 class="title">Scorers</h1><p class="lede">A scorer is a judge with a rubric. It reads finished work and gives a label and a score. Failing runs feed the tuning loop.</p></div></div>
+   <section class="panel" style="overflow:auto"><table><thead><tr><th>Scorer</th><th>Judges</th><th class="num">Pass rate, 30 days</th><th>Last 7 days</th><th class="num">Sampled</th><th class="num">Pass mark</th></tr></thead><tbody>${SCORERS.map(s=>`<tr class="${s[0]===S.scorer?'win':''}" style="cursor:pointer" data-act="scorer" data-arg="${s[0]}"><td><button data-act="scorer" data-arg="${s[0]}"><b style="font-weight:600">${s[0]}</b></button></td><td class="muted">${s[1]}</td><td class="num"><b class="${s[2]<.75?'sig':''}">${Math.round(s[2]*100)}%</b></td><td><div class="bars">${s[5].map((v,k)=>`<i class="${k===6?'hi':''}" style="height:${v*3}px"></i>`).join('')}</div></td><td class="num">${s[3]}%</td><td class="num">${s[4]}</td></tr>`).join('')}</tbody></table></section>
+   <div class="split" style="gap:var(--s4)"><section class="panel"><div class="ph"><h2>${sc[0]}: rubric</h2><div class="sp"><a data-go="#/factory">Edit in factory</a></div></div><div class="pb stack"><p class="muted" style="max-width:66ch">Did the worker follow the procedure in its loaded skill? Check that it ran the single failing test first, then the full suite, and that it did not edit test files.</p><table><tbody><tr><td><b>followed</b></td><td class="num">1.0</td><td class="muted">Every step done in order.</td></tr><tr><td><b>mostly followed</b></td><td class="num">0.75</td><td class="muted">One step skipped with no harm.</td></tr><tr><td><b>partly followed</b></td><td class="num">0.4</td><td class="muted">Steps skipped and rework followed.</td></tr><tr><td><b>ignored</b></td><td class="num">0</td><td class="muted">Procedure not used.</td></tr></tbody></table></div></section>
+    <section class="panel" style="border-left:1px solid var(--line)"><div class="ph"><h2>Runs that failed this scorer</h2><div class="sp"><button class="btn ghost sm" data-go="#/traces">All 23</button></div></div>${TRACES.filter(r=>r[7]!=null&&r[7]<.85).map(r=>`<button class="row" style="grid-template-columns:1fr auto" data-go="#/traces/${r[0]}"><span class="ell"><span class="id">${r[1]}</span> ${r[2]}<br><span class="muted">${r[6]}</span></span><b class="${r[7]<.6?'bad':'sig'}">${r[7].toFixed(2)}</b></button>`).join('')}<div class="pb"><p class="muted">18 of 23 failures used tdd-green v7. <a data-go="#/registry/tdd-green">Compare it with v8.</a></p></div></section></div>`;
+  $('#view').innerHTML=`<div class="page stack"><div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="${S.evalTab==='bench'}" data-go="#/eval/bench">Benchmarks</button><button class="tab" role="tab" aria-selected="${S.evalTab==='scorers'}" data-go="#/eval/scorers">Scorers</button></div>${S.evalTab==='bench'?bench:scor}</div>`;
+}
+
+/* ================= Automations and connectors ================= */
+const AUTOS=[['jira-factory',1,'When a Jira issue gets the label "factory"','Foreman, from start','3 h ago',14,'Ji'],['servicenow-incidents',1,'When ServiceNow sends an incident assigned to group "App Eng"','Foreman, from start','5 h ago',6,'SN'],['linear-agent-session',1,'When the factory is mentioned or assigned in Linear','Foreman, from start','1 h ago',9,'Li'],['github-pr-review',1,'When a pull request opens, not marked wip','Stage: review','20 min ago',31,'GH'],['slack-mention',1,'When someone mentions @forge in Slack','Foreman, from start','25 min ago',11,'Sl'],['weekly-deps',1,'Every Monday at 06:00 UTC','Foreman, from start','4 min ago',1,'Cr'],['pr-cleanup',1,'When a pull request closes','Script, no model','4 h ago',7,'GH'],['gitlab-issues',0,'When a GitLab issue gets the label "factory"','Foreman, from start','never',0,'GL']];
+const CONNS=[['Jira Cloud','Connected','blackarc.atlassian.net, 2 projects','ok'],['ServiceNow','Connected','Signed webhooks from 1 instance','ok'],['Linear','Connected','Workspace BlackArc, agent sessions on','ok'],['GitHub','Connected','GitHub App on 3 repos. Can push branches and open PRs. Cannot merge.','ok'],['Slack','Connected','App @forge in 4 channels','ok'],['GitLab','Token expires in 3 days','Self-managed, 1 group','warn'],['Microsoft Teams','Not connected','Answer gates from Teams','off'],['Custom webhook','Add a source','Token, URL token or signature auth','off']];
+const EVENTS=[['10:21','Slack','app_mention','Started T-215','ok'],['10:02','GitHub','pull_request_opened','Started review on T-214','ok'],['09:58','Jira','issue_updated','Ignored, label "factory" not present',''],['09:40','ServiceNow','incident.assigned','Duplicate delivery dropped',''],['09:02','Jira','issue_labeled','Started T-212','ok'],['08:47','Custom webhook','received','Rejected, bad signature','bad'],['06:00','Schedule','cron_fired','Queued T-216','ok']];
+function vAuto(){
+  crumb('Automations');
+  const t=S.autoTab;
+  const a=`<section class="panel" style="overflow:auto"><div style="min-width:820px">${AUTOS.map((r,i)=>`<div class="row" style="grid-template-columns:34px 22px 170px 1fr 150px 90px 70px;cursor:default"><button class="switch" role="switch" aria-checked="${!!r[1]}" aria-label="${r[0]} enabled" data-act="autotoggle" data-arg="${i}"></button><span class="origin">${r[6]}</span><b style="font-weight:600">${r[0]}</b><span class="ell">${r[2]}</span><span class="muted">${r[3]}</span><span class="muted">${r[4]}</span><span class="num">${r[5]} <span class="faint">in 7 d</span></span></div>`).join('')}</div></section><p class="muted">Each automation is a file in the factory repo. Turning one off here opens a one-line change. Matching events never start two threads for the same ticket.</p>`;
+  const c=`<div class="cards">${CONNS.map((r,i)=>`<button class="conn" data-act="conn" data-arg="${i}"><div class="flex between"><h3>${r[0]}</h3><span class="dot ${r[3]==='ok'?'done':r[3]==='warn'?'gate':''}"></span></div><div class="${r[3]==='warn'?'sig':r[3]==='ok'?'ok':'muted'}">${r[1]}</div><p class="muted" style="margin-top:4px">${r[2]}</p></button>`).join('')}</div>`;
+  const e=`<section class="panel" style="overflow:auto"><table><thead><tr><th>Time</th><th>Source</th><th>Event</th><th>What happened</th></tr></thead><tbody>${EVENTS.map(r=>`<tr><td class="muted">${r[0]}</td><td>${r[1]}</td><td><code>${r[2]}</code></td><td class="${r[4]==='bad'?'bad':r[4]?'':'muted'}">${r[3]}</td></tr>`).join('')}</tbody></table></section>`;
+  $('#view').innerHTML=`<div class="page stack"><div class="flex wrap between"><div><h1 class="title">Automations and connectors</h1><p class="lede">Connectors link the factory to the tools where work starts. Automations say which events start a thread.</p></div><button class="btn primary" data-act="conn" data-arg="7">Add a connector</button></div>
+   <div class="tabs" role="tablist">${[['automations','Automations '+AUTOS.length],['connectors','Connectors'],['events','Event log']].map(([k,v])=>`<button class="tab" role="tab" aria-selected="${t===k}" data-act="autotab" data-arg="${k}">${v}</button>`).join('')}</div>${t==='automations'?a:t==='connectors'?c:e}</div>`;
+}
+function openConn(i){const r=CONNS[i];openDrawer(`<div class="dh"><b class="grow" style="font:600 16px var(--font-head)">${r[3]==='off'?'Connect '+r[0]:r[0]}</b><button class="btn ghost sm" data-act="close">Close <kbd>Esc</kbd></button></div><div class="db stack">
+  <p class="muted">${r[2]}</p>
+  ${[['Authorize','Sign in to '+r[0]+' or paste a token. The secret is stored by name. Agents never see it.'],['Choose scope','Pick the projects, repos or channels the factory can read and write.'],['Send a test event','We wait for one real event and show how it maps to a thread: title, body, requester, link.'],['Create an automation','Pick a trigger and a filter. The file is added to the factory repo as a PR.']].map((s,k)=>`<div class="choice" style="cursor:default"><kbd>${k+1}</kbd><span><b style="font-weight:600">${s[0]}</b> ${r[3]==='ok'&&k<3?'<span class="ok">done</span>':''}<br><span class="muted">${s[1]}</span></span></div>`).join('')}
+  ${r[3]==='warn'?'<p class="sig">The access token expires in 3 days. Renew it to keep GitLab events flowing.</p>':''}</div>
+  <div class="df"><button class="btn primary" data-act="conndo">${r[3]==='ok'?'Send a test event':r[3]==='warn'?'Renew token':'Start'}</button><span class="faint">Health is checked every 5 minutes.</span></div>`);}
+
+/* ================= Factory definition ================= */
+const TREE=[['','factory.yaml'],['workers','workers/foreman/worker.md'],['workers','workers/principled-coder/worker.md'],['skills','skills/tdd-green/SKILL.md'],['scorers','scorers/stand-in-agreement/scorer.md'],['automations','automations/jira-factory/automation.md'],['benchmarks','benchmarks/implement-green/suite.yaml'],['runners','runners/gb10-docker.yaml']];
+const FILES={
+ 'factory.yaml':['schemaVersion: "0.2.0"','alias: forge','repositories:','  - { owner: blackarc, name: quote-engine }','  - { owner: blackarc, name: portal-web }','  - { owner: blackarc, name: catalog-sync }','workerDefaults:','  harness: { type: omp, model: nemotron }','  runner: gb10-docker','  hooks:','    - { format: cursor, path: hooks/never-merge, strict: true, onAsk: deny }','blueprint:','  worker: foreman','  start:','    to: intake','  stages:','    intake:','      worker: foreman','      prompt: { file: stages/intake.md }','      gates:','        size-the-work:','          when: flow is not already fixed by the trigger label.','          prompt: Which path fits this input? Full or Lean.','          outputs: Exactly one of full or lean.','      to:','        - { stage: bug-hunt, when: flow is bug. }','        - { stage: brainstorm, when: flow is full. }','        - { stage: specify, when: flow is lean. }','    review:','      worker: code-reviewer','      prompt: { file: stages/review.md }','      to:','        - { stage: green, when: blocking findings and fix rounds under 2. }','        - { stage: pull-request, when: verdict is pass, or 2 fix rounds are used. }'],
+ 'scorers/stand-in-agreement/scorer.md':['---','name: Stand-in Agreement','description: Do the Stand-in answers hold up after human review?','workers: [stand-in]','stages: [build, specify]','labels:','  - { value: agreed, score: 1 }','  - { value: revised, score: 0.4 }','  - { value: overruled, score: 0 }','passingScore: 0.7','samplingRate: 100','---','','Compare each Stand-in answer with what the human reviewer later did.'],
+ 'skills/tdd-green/SKILL.md':['---','name: tdd-green','description: Write the smallest code that passes the failing tests.','---','',...SKDIFF.filter(l=>l[0]!=='d').map(l=>l[1])],
+ 'workers/foreman/worker.md':['---','workerRole: foreman','description: Talks to the requester, drives the root scope.','model: nemotron','---','','You are the foreman of the forge factory. Ask rather than guess.'],
+ 'workers/principled-coder/worker.md':['---','description: Writes production code only. Never edits tests.','harness: { type: omp, model: nemotron }','x-blackarc:','  writeScope: ["src/**"]','---','','Filter every decision through simplicity, modularity, security, scalability.'],
+ 'automations/jira-factory/automation.md':['---','displayName: Jira factory label','triggers:','  - provider: jira','    event: issue_labeled','    filter: { label: factory }','---','','A Jira card was labelled for the factory. Start a thread for it.'],
+ 'benchmarks/implement-green/suite.yaml':['name: implement-green','stage: green','configurations:','  - name: B','    workers:','      - { worker: principled-coder, model: nemotron }','tasks: [xlsx-dates, decimal-tiers, csv-paging]'],
+ 'runners/gb10-docker.yaml':['description: Docker sandbox on the GB10 box','instanceShape: { vcpus: 4, memoryGb: 16 }','platform:','  os: linux','  arch: aarch64','  linux:','    dockerImage: blackarc/dev-base:2026.12']};
+S.fixed=false;
+function vFactory(){
+  crumb('Factory');
+  const tune=S.branch==='tune',lines=FILES[S.file]||[],isSc=S.file.startsWith('scorers/');
+  const errs=tune&&!S.fixed?[['bad','V-41','scorers/stand-in-agreement/scorer.md','5','A scorer must target exactly one of workers, stages or scopeMode. This one sets workers and stages.']]:[];
+  const warns=tune?[['sig','W-07','factory.yaml','33','The loop review to green has no visit cap. The default of 10 applies.'],['sig','W-12','skills/tdd-green/SKILL.md','1','Skill content changed. A new version v8 is created when this merges.']]:[];
+  let dirs='';
+  $('#view').innerHTML=`<div class="page fill two"><div class="list tree"><div class="pb" style="border-bottom:1px solid var(--line)"><label class="muted" for="br">Branch</label><select id="br" data-act="branch" style="width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line-strong);border-radius:3px;padding:5px"><option value="main" ${!tune?'selected':''}>main, applied a41c9e2</option><option value="tune" ${tune?'selected':''}>tune/tdd-green-v8, PR #57</option></select></div>
+    ${TREE.map(([d,f])=>{const h=d&&d!==dirs?`<div class="dir">${d}</div>`:'';dirs=d;const e=errs.some(x=>x[2]===f),ch=tune&&(f.includes('tdd-green')||f.includes('stand-in'));return h+`<button class="${S.file===f?'sel':''}" data-act="file" data-arg="${f}">${d?f.slice(d.length+1):f} ${e?'<span class="bad">error</span>':ch?'<span class="sig">changed</span>':''}</button>`;}).join('')}</div>
+   <div class="detail stack"><div class="flex wrap between"><div><h1 class="title">Factory definition</h1><p class="lede">The factory is a folder of files in git. Changes are pull requests to blackarc/forge-factory. New threads use the new definition. Threads in flight keep the one they started with.</p></div>
+     <div class="flex"><button class="btn" data-act="validate">Validate</button><button class="btn" data-act="dry">Dry run on a past thread</button>${tune?`<button class="btn primary" data-act="mergepr">${errs.length?'Fix errors to continue':'Approve PR #57'}</button>`:''}</div></div>
+    <section class="panel"><div class="ph"><h2>Validation</h2><div class="sp">${errs.length?`<span class="bad"><b>${errs.length}</b> error</span>`:'<span class="ok">No errors</span>'}<span class="muted">${warns.length} warnings</span><span class="faint">Open Factory Spec 0.2.0, 96 rules checked</span></div></div>
+     ${errs.concat(warns).map(v=>`<div class="row" style="grid-template-columns:54px 1fr auto;cursor:default"><b class="${v[0]}">${v[1]}</b><span>${v[4]}<br><button class="muted" data-act="file" data-arg="${v[2]}"><code>${v[2]}:${v[3]}</code></button></span>${v[0]==='bad'?'<button class="btn sm" data-act="fix">Remove the stages line</button>':''}</div>`).join('')||'<div class="pb muted">This branch is valid. Every reference resolves and the blueprint can reach end.</div>'}</section>
+    <div class="split" style="gap:var(--s4)"><section class="panel" style="min-width:0"><div class="ph"><h2><code>${S.file}</code></h2><div class="sp"><button class="btn ghost sm" data-act="ext">Edit</button></div></div><div class="yaml" style="padding:var(--s2) 0">${lines.map((l,i)=>`<div class="${isSc&&i===4&&tune&&!S.fixed?'err':S.file==='factory.yaml'&&i===32&&tune?'warn':''}">${esc(l)||' '}</div>`).join('')}</div></section>
+     <section class="panel" style="min-width:0;border-left:1px solid var(--line)"><div class="ph"><h2>${tune?'Changes in PR #57':'Effective values'}</h2><div class="sp muted">${tune?'2 files':'after defaults and imports'}</div></div>
+      ${tune?`<div class="diff"><div class="h">skills/tdd-green/SKILL.md</div>${SKDIFF.map(l=>`<div class="${l[0]===' '?'':l[0]}">${l[0]==='d'?'- ':l[0]==='a'?'+ ':'  '}${esc(l[1])}</div>`).join('')}<div class="h">scorers/stand-in-agreement/scorer.md (new file)</div><div class="a">+ name: Stand-in Agreement</div><div class="a">+ workers: [stand-in]</div>${S.fixed?'':'<div class="a">+ stages: [build, specify]</div>'}<div class="a">+ passingScore: 0.7</div></div><div class="pb muted">Evidence linked to this PR: benchmark implement-green, 18 failing traces on v7. <a data-go="#/eval">Open the benchmark</a></div>`
+      :`<div class="pb"><dl class="kv"><dt>Foreman</dt><dd>foreman</dd><dt>Workers</dt><dd>9, all through omp</dd><dt>Default model</dt><dd>nemotron on GB10</dd><dt>Runner</dt><dd>gb10-docker, 4 vCPU, 16 GB</dd><dt>Hooks</dt><dd>never-merge, strict</dd><dt>Stages</dt><dd>11 in 2 scopes</dd><dt>Gates</dt><dd>5, Stand-in first</dd><dt>Scorers</dt><dd>6</dd><dt>Benchmarks</dt><dd>2 suites, 19 tasks</dd></dl></div>`}</section></div></div></div>`;
+}
+
+/* ================= Command bar ================= */
+function cmdOptions(q){
+  const o=[];q=q.trim();const ql=q.toLowerCase();
+  NAV.filter(Boolean).forEach(n=>o.push(['Go to','Open '+n[1],'g '+n[2],()=>go('#/'+n[0])]));
+  needs().forEach(g=>o.push(['Waiting on you',`Answer: ${g.title}`,g.thread,()=>{go('#/inbox');setTimeout(()=>openGate(g.id),0);}]));
+  THREADS.forEach(t=>o.push(['Threads',`${t.id} ${t.title}`,STATE_WORD[t.state],()=>go('#/thread/'+t.id)]));
+  o.push(['Actions','Retry T-211 from green on sonnet in cloud','estimated $2.90',()=>{go('#/inbox');setTimeout(()=>openGate('G4'),0);}],
+   ['Actions','Compare tdd-green v7 and v8','registry',()=>go('#/registry/tdd-green')],['Actions','Run benchmark implement-green','12 tasks',()=>{go('#/eval/bench');toast('Benchmark queued: 4 setups, 36 trials');}],
+   ['Actions','Show traces that failed a scorer','traces',()=>{S.tf='fail';go('#/traces');}],['Actions','Add a connector','automations',()=>{S.autoTab='connectors';go('#/automations');}],
+   ['Actions','Validate the factory definition','factory',()=>go('#/factory')],['Actions','Switch theme','\\',theme]);
+  let r=ql?o.filter(x=>ql.split(/\s+/).every(w=>(x[0]+' '+x[1]+' '+x[2]).toLowerCase().includes(w))):o.filter(x=>x[0]!=='Threads');
+  if(q.length>2){const m=q.match(/^([A-Z]{2,6}-\d+|INC\d+|#\d+)$/i);r.unshift(['New work',m?`Start a thread from ticket ${q.toUpperCase()}`:`Start a thread: "${q}"`,'The foreman picks the repo and the flow',()=>newThread(q,!!m)]);}
+  return r;
+}
+function paintCmd(){const r=cmdOptions($('#cmdin').value);S.cmdR=r;S.cur=Math.min(S.cur,Math.max(0,r.length-1));let g='';
+  $('#cmdres').innerHTML=r.map((x,i)=>{const h=x[0]!==g?`<div class="grp">${x[0]}</div>`:'';g=x[0];return h+`<button class="opt ${i===S.cur?'cur':''}" role="option" aria-selected="${i===S.cur}" data-act="cmdrun" data-arg="${i}"><span class="ell">${esc(x[1])}</span><span class="hint">${esc(x[2])}</span></button>`;}).join('')||'<div class="empty">Nothing matches. Keep typing to start a thread from this text.</div>';
+  const c=$('#cmdres .cur');c&&c.scrollIntoView({block:'nearest'});}
+function openCmd(){closeAll();$('#cmdk').classList.add('on');$('#scrim').classList.add('on');$('#cmdin').value='';S.cur=0;paintCmd();$('#cmdin').focus();}
+function newThread(q,ticket){const id='T-'+(218+THREADS.length-8-1);THREADS.unshift({id,title:ticket?'Ticket '+q.toUpperCase():q[0].toUpperCase()+q.slice(1),origin:ticket?'jira':'idea',ref:ticket?q.toUpperCase():'typed by you',repo:'not chosen yet',branch:'not created yet',flow:'lean',stage:'intake',state:'running',conf:null,risk:'Low',add:0,del:0,files:0,cost:0,budget:8,model:'nemotron on GB10',upd:'now',owner:'You',score:null});
+  STORY[id]=[['now','intake','running','The foreman is reading your request.','It will pick the repo, choose the full, lean or bug flow, and ask you only if something is unclear.',[]],['next','specify','next','Next: a spec for you to approve.','You will see it in the inbox. Nothing is built before that.',[]]];
+  closeAll();go('#/thread/'+id);toast(id+' started. You can close this tab. It keeps running.');}
+
+/* ================= Router, actions, keys ================= */
+function theme(){const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('ba-theme',d.dataset.theme)}catch(e){}}
+function go(h){if(location.hash===h)render();else location.hash=h;}
+function render(){
+  const p=(location.hash||'#/inbox').slice(2).split('/'),r=p[0]||'inbox';shell(r);
+  ({inbox:vInbox,threads:vThreads,thread:()=>vThread(p[1],p[2]),traces:()=>vTraces(p[1]),blueprint:vBlueprint,registry:()=>vRegistry(p[1]),eval:()=>vEval(p[1]),automations:vAuto,factory:vFactory}[r]||vInbox)();
+  S.nav=-1;
+}
+const ACT={
+ cmd:openCmd,close:closeAll,theme,
+ keys:()=>openDrawer(`<div class="dh"><b class="grow" style="font:600 16px var(--font-head)">Keyboard shortcuts</b><button class="btn ghost sm" data-act="close">Close <kbd>Esc</kbd></button></div><div class="db"><table><tbody>${[['Ctrl K or /','Command bar'],['n','New thread'],['g then i t b r s e a f','Go to Inbox, Threads, Blueprint, Traces, Skills, Evaluate, Automations, Factory'],['j and k','Move down and up in a list or trace'],['Enter','Open the selected item'],['a','Answer the gate on the open thread'],['1 to 4','Pick an answer in a gate, or a tab in a thread'],['Ctrl Enter','Send an answer or a steer message'],['.','Focus the steer box'],['c','Compare runs in Traces'],['\\','Switch theme'],['Esc','Close a panel'],['?','This list']].map(k=>`<tr><td style="width:190px"><kbd>${k[0]}</kbd></td><td>${k[1]}</td></tr>`).join('')}</tbody></table></div>`),
+ tview:a=>{S.tview=a;render();},tfilter:a=>{S.tfilter=a;render();},tf:a=>{S.tf=a;render();},
+ gate:a=>openGate(a),
+ quick:a=>{const g=GATES.find(x=>x.id===a);S.gate=a;S.choice=g.standin.answer;submitGate();},
+ choose:a=>{S.choice=a;$$('#drawer .choice').forEach(c=>c.setAttribute('aria-checked',c.dataset.arg===a));},
+ submitgate:submitGate,
+ mode:a=>{$$('.steer .seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.arg===a));$('#modehint').textContent=a==='steer'?'Applies at the next tool call':'Answered from the thread record. The agent is not interrupted.';},
+ steer:()=>{const v=$('#steer').value.trim();if(!v){toast('Write a message first');return;}S.live.push(['m','You: '+v]);S.live.push(['m','Got it. Applying at the next tool call.']);$('#steer').value='';paintLive();toast('Sent to the agent');},
+ pause:()=>toast('Paused at the next tool call. The sandbox sleeps, the worktree stays.'),
+ retry:a=>openDrawer(`<div class="dh"><b class="grow" style="font:600 16px var(--font-head)">Retry ${a} from a stage</b><button class="btn ghost sm" data-act="close">Close <kbd>Esc</kbd></button></div><div class="db stack"><p class="muted">Work after the chosen stage is kept on the branch as a fork point. Nothing is deleted.</p>${FLOWS[T(a).flow].slice(0,FLOWS[T(a).flow].indexOf(T(a).stage)+1).reverse().map((s,i)=>`<button class="choice" data-act="retrydo" data-arg="${s}"><kbd>${i+1}</kbd><span><b style="font-weight:600">${s}</b><br><span class="muted">${STAGE_WORKER[s]}. Outputs of earlier stages are reused.</span></span></button>`).join('')}<label class="muted" for="rm">Model for the retry</label><select id="rm" style="background:var(--bg);border:1px solid var(--line-strong);border-radius:3px;padding:6px"><option>Same model: nemotron on GB10</option><option>sonnet in cloud</option></select></div>`),
+ retrydo:a=>{closeAll();toast('Retry started from '+a+'. A new run and trace were created.');},
+ bump:()=>toast('Moved to the front of the queue'),
+ art:a=>openDrawer(`<div class="dh"><b class="grow" style="font:600 16px var(--font-head)">${a}</b><button class="btn ghost sm" data-act="close">Close <kbd>Esc</kbd></button></div><div class="db stack"><p class="muted">Saved by the runtime at the end of its stage. Version 2 of 2.</p><div class="panel yaml" style="padding:8px 0">${(a==='Test results'?['$ pytest -q --cov=src','........................... 27 passed in 3.4s','coverage: 87% (gate 80%)','exit code 0','run by: runtime check run_tests v3']:['# '+a+': Bulk quote export','','REQ-001 When a user requests an export, the system shall','        stream an XLSX file of the filtered quotes.','REQ-002 The system shall export 50,000 rows using','        less than 256 MB of memory.','REQ-003 If the filter matches no quotes, the system','        shall return an empty sheet with headers.']).map(l=>`<div>${esc(l)||' '}</div>`).join('')}</div><div class="flex"><button class="btn sm" data-act="ext">Open in repo</button><button class="btn sm" data-act="ext">Compare versions</button></div></div>`),
+ ext:()=>toast('This opens the real system in the product'),
+ span:a=>{S.span=+a;render();},cmp:()=>{S.cmp=!S.cmp;render();},
+ bench:a=>toast(a+' added to benchmark implement-green as a draft task. Review it in Evaluate.'),
+ scorespan:()=>toast('Scoring with Procedure Compliance. The result attaches to this span.'),
+ bpsel:a=>{S.bpSel=a;render();},bpedit:a=>{S.bpEdit=a==='1';render();},
+ bppr:()=>{S.bpEdit=false;S.branch='tune';go('#/factory');toast('Change opened as a PR to the factory repo');},
+ regtab:a=>{S.regTab=a;S.reg=REG[a][0][0];go('#/registry/'+S.reg);},
+ va:a=>{S.va=a;render();},vb:a=>{S.vb=a;render();},
+ promote:()=>{S.branch='tune';go('#/factory');toast('Promotion is PR #57 on the factory repo. Review it here.');},
+ runbench:()=>toast('Benchmark queued: 4 setups, 36 trials. Results stream in as trials finish.'),
+ scorer:a=>{S.scorer=a;render();},
+ autotab:a=>{S.autoTab=a;render();},autotoggle:a=>{AUTOS[a][1]=AUTOS[a][1]?0:1;render();toast(AUTOS[a][0]+(AUTOS[a][1]?' turned on':' turned off')+'. A change was added to the factory repo.');},
+ conn:a=>openConn(+a),conndo:()=>{closeAll();toast('Waiting for a test event. It shows in the event log.');},
+ file:a=>{S.file=a;render();},
+ validate:()=>toast(S.branch==='tune'&&!S.fixed?'Validation found 1 error and 2 warnings':'Validation passed. 96 rules checked.'),
+ dry:()=>toast('Dry run started: replaying T-203 against this branch in a sandbox'),
+ fix:()=>{S.fixed=true;FILES['scorers/stand-in-agreement/scorer.md'].splice(4,1);render();toast('Line removed. Validation passes.');},
+ mergepr:()=>toast(S.fixed?'PR #57 approved. tdd-green v8 becomes production when it merges.':'Fix the validation error first'),
+ cmdrun:a=>{const x=S.cmdR[+a];closeAll();x&&x[3]();}
+};
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act],[data-go]');if(!el)return;
+  if(el.dataset.go){closeAll();go(el.dataset.go);return;}
+  if(el.tagName==='SELECT'||(el.tagName==='INPUT'&&el.type!=='radio'))return;
+  ACT[el.dataset.act]&&ACT[el.dataset.act](el.dataset.arg);
+});
+document.addEventListener('change',e=>{if(e.target.dataset.act==='branch'){S.branch=e.target.value;render();}});
+$('#cmdin').addEventListener('input',()=>{S.cur=0;paintCmd();});
+let gPending=false;
+document.addEventListener('keydown',e=>{
+  const typing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName),cmd=$('#cmdk').classList.contains('on'),drawer=$('#drawer').classList.contains('on');
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();cmd?closeAll():openCmd();return;}
+  if(e.key==='Escape'){closeAll();e.target.blur&&typing&&e.target.blur();return;}
+  if(e.key==='Enter'&&e.target.matches&&e.target.matches('g[data-act]')){ACT[e.target.dataset.act](e.target.dataset.arg);return;}
+  if(cmd){if(e.key==='ArrowDown'){e.preventDefault();S.cur=Math.min(S.cur+1,S.cmdR.length-1);paintCmd();}
+    else if(e.key==='ArrowUp'){e.preventDefault();S.cur=Math.max(S.cur-1,0);paintCmd();}
+    else if(e.key==='Enter'){e.preventDefault();ACT.cmdrun(S.cur);}return;}
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){if(S.gate)submitGate();else if(e.target.id==='steer')ACT.steer();return;}
+  if(typing||e.ctrlKey||e.metaKey||e.altKey)return;
+  const route=(location.hash||'#/inbox').slice(2).split('/');
+  if(gPending){gPending=false;const n=NAV.filter(Boolean).find(n=>n[2]===e.key);if(n){closeAll();go('#/'+n[0]);}return;}
+  if(drawer&&S.gate&&/^[1-4]$/.test(e.key)){const c=$$('#drawer .choice')[+e.key-1];c&&c.click();return;}
+  if(drawer)return;
+  if(e.key==='g'){gPending=true;setTimeout(()=>gPending=false,1200);return;}
+  if(e.key==='/'||e.key==='n'){e.preventDefault();openCmd();return;}
+  if(e.key==='?'){ACT.keys();return;}
+  if(e.key==='\\'){theme();return;}
+  if(route[0]==='traces'&&e.key==='c'){ACT.cmp();return;}
+  if(route[0]==='traces'&&(e.key==='j'||e.key==='k')&&!S.cmp){S.span=Math.max(0,Math.min(SPANS.length-1,S.span+(e.key==='j'?1:-1)));render();return;}
+  if(route[0]==='thread'){if(/^[1-4]$/.test(e.key)){go(`#/thread/${route[1]}/${['story','artifacts','diff','runs'][+e.key-1]}`);return;}
+    if(e.key==='.'){const s=$('#steer');if(s){e.preventDefault();s.focus();}return;}
+    if(e.key==='a'){const g=GATES.find(g=>g.thread===route[1]&&!g.answered);g&&openGate(g.id);return;}}
+  if(e.key==='j'||e.key==='k'||e.key==='Enter'){const it=$$('#view .nav-item');if(!it.length)return;
+    if(e.key==='Enter'){const c=it[S.nav];if(c){e.preventDefault();c.dataset.open?openGate(c.dataset.open):c.click();}return;}
+    S.nav=Math.max(0,Math.min(it.length-1,(S.nav??-1)+(e.key==='j'?1:-1)));it.forEach((x,i)=>x.classList.toggle('cur',i===S.nav));it[S.nav].scrollIntoView({block:'nearest'});}
+});
+window.addEventListener('hashchange',render);
+try{const th=localStorage.getItem('ba-theme');if(th)document.documentElement.dataset.theme=th;}catch(e){}
+render();
+</script>
+</body>
+</html>
