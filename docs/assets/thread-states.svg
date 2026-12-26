@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="375" viewBox="0 0 960 375" role="img" aria-labelledby="title description">
+  <title id="title">Thread states</title>
+  <desc id="description">A queued thread starts running. Running can finish successfully or fail, or pause for either an approval gate or a required lifecycle hook. Approval and successful hooks resume work. A rejected gate stops the run. The operator can cancel a queued, running, or paused thread.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#456822"/>
+    </marker>
+    <marker id="review-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#845915"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      .box { fill: #fffffb; stroke: #cbd0be; }
+      .pause { fill: #fff5df; stroke: #c39453; }
+      .result { fill: #e8efdb; stroke: #b8c7a5; }
+      .heading { fill: #1a1e16; font-size: 18px; font-weight: 700; }
+      .detail { fill: #515b49; font-size: 14px; }
+      .wire { fill: none; stroke: #456822; stroke-width: 1.8; marker-end: url(#arrow); }
+      .review { fill: none; stroke: #845915; stroke-width: 1.8; marker-end: url(#review-arrow); }
+      .resume { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+
+  <rect width="960" height="375" rx="22" fill="#f7f7f2"/>
+  <rect x="36" y="66" width="164" height="64" rx="12" class="box"/>
+  <rect x="270" y="66" width="176" height="64" rx="12" fill="#c9f76b" stroke="#9fc156"/>
+  <rect x="735" y="26" width="189" height="56" rx="12" class="result"/>
+  <rect x="735" y="109" width="189" height="56" rx="12" class="box"/>
+  <rect x="75" y="227" width="224" height="69" rx="12" class="pause"/>
+  <rect x="432" y="227" width="235" height="69" rx="12" class="pause"/>
+  <rect x="735" y="234" width="189" height="56" rx="12" class="box"/>
+
+  <path class="wire" d="M200 98H267"/>
+  <path class="wire" d="M446 86H602V54H732"/>
+  <path class="wire" d="M446 110H602V137H732"/>
+  <path class="review" d="M312 130V169H164V224"/>
+  <path class="review resume" d="M241 227V192H341V133"/>
+  <path class="review" d="M379 130V169H485V224"/>
+  <path class="review resume" d="M564 227V192H412V133"/>
+  <path class="review" d="M299 280H357V320H700V262H732"/>
+
+  <g class="heading">
+    <text x="56" y="104">Queued</text>
+    <text x="290" y="104">Running</text>
+    <text x="755" y="60">Completed</text>
+    <text x="755" y="143">Failed</text>
+    <text x="95" y="254">Waiting</text>
+    <text x="452" y="254">Hook wait</text>
+    <text x="755" y="269">Rejected</text>
+  </g>
+  <g class="detail">
+    <text x="95" y="276">Human approval gate</text>
+    <text x="452" y="276">Required lifecycle hook</text>
+    <text x="251" y="212">Approved</text>
+    <text x="574" y="212">Review passed</text>
+    <text x="36" y="353">A queued, running, or paused thread can be canceled.</text>
+  </g>
+</svg>

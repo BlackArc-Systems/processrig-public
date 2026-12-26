@@ -102,18 +102,7 @@ Copy `.env.example` to `.env` to change the defaults, or open **Settings** to ad
 
 A **factory** is the setup for a team. A **thread** is one work order that moves through it.
 
-```mermaid
-flowchart LR
-    F["🏭 Factory<br/>team setup, versioned"] --> B["🧭 Blueprint<br/>the workflow"]
-    B --> S1["Stage"] & S2["Stage"] & G{{"Gate<br/>human review"}}
-    S1 --> W["👷 Worker<br/>role + instructions"]
-    W --> SK["📘 Skills"] & M["🧠 Model"] & T["🔧 Tools"]
-    T --> C["🔌 Connections"]
-    TH["🧾 Thread<br/>one work order"] -.runs.-> B
-    TH --> WS["📁 Workspace<br/>isolated Git copy"]
-    TH --> A["📦 Artifacts<br/>spec, patch, PR"]
-    AU["⏰ Automation<br/>cron · trigger · hook"] -.starts.-> TH
-```
+![Factory and work order relationships, from the blueprint and its workers to threads, workspaces, and artifacts](docs/assets/work-orders.svg)
 
 | Concept | In a work order |
 | --- | --- |
@@ -136,54 +125,11 @@ flowchart LR
 
 ### The life of a run
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Op as Operator
-    participant API as Control plane
-    participant Eng as Blueprint engine
-    participant W as Worker harness
-    participant LLM as Model provider
-    participant SB as Docker sandbox
-    participant GH as GitHub
-
-    Op->>API: Start run (request + attachments)
-    API->>API: Pin models, snapshot factory revision, queue thread
-    API->>Eng: Next stage: Design
-    Eng->>W: Run Plumb
-    W->>LLM: Prompt + allowed tools
-    LLM-->>W: OpenSpec proposal, design, tasks
-    W-->>Eng: Stage result
-    Eng-->>Op: Gate opens, thread waits
-    Op->>API: Edit draft / request changes / approve
-    Eng->>W: Run Rivet in isolated Git workspace
-    loop Up to 25 model rounds
-        W->>LLM: Next step
-        LLM-->>W: Tool calls (read, write, verify)
-        W->>SB: verify: no network, read-only, caps dropped
-        SB-->>W: Exit code + output
-    end
-    Eng->>W: Run Folio
-    W-->>API: Handoff, Git patch, full trace
-    API->>GH: Push blackarc/thread-id branch, open draft PR (opted-in projects)
-```
+![The life of a run, from intake and spec approval through implementation, verification, and delivery](docs/assets/run-lifecycle.svg)
 
 ### Thread states
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> queued
-    queued --> running
-    running --> waiting: gate opens
-    waiting --> running: approved
-    waiting --> rejected
-    running --> hook_wait: required review
-    hook_wait --> running: review done
-    running --> completed
-    running --> failed
-    completed --> [*]
-```
+![Thread states, including approval and required review holds, completion, failure, rejection, and cancellation](docs/assets/thread-states.svg)
 
 Stages run one after another or in parallel branches, each in its own copy of the workspace. A thread can be canceled while it is queued, running, or waiting.
 

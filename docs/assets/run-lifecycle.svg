@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="558" viewBox="0 0 960 558" role="img" aria-labelledby="title description">
+  <title id="title">The life of a ProcessRig run</title>
+  <desc id="description">The operator submits a request. The control plane pins the model choices, snapshots the factory revision, and queues the thread. Plumb drafts an OpenSpec package. The run waits for human approval. Rivet implements the change in an isolated Git workspace and can use up to 25 model rounds with approved tools, including offline Docker verification. Folio writes the handoff. The control plane records the trace and Git patch and can open a draft pull request for an opted-in project.</desc>
+  <defs>
+    <linearGradient id="background" x2="100%" y2="100%">
+      <stop stop-color="#171b16"/>
+      <stop offset="1" stop-color="#22291d"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#c9f76b"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      .row { fill: #232820; stroke: #383f32; }
+      .review { fill: #3c3020; stroke: #f5c27e; }
+      .heading { fill: #edf2e7; font-size: 19px; font-weight: 700; }
+      .role { fill: #c9f76b; font: 700 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1px; }
+      .review-role { fill: #f5c27e; }
+      .detail { fill: #c3cbba; font-size: 15px; }
+      .wire { fill: none; stroke: #c9f76b; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="960" height="558" rx="22" fill="url(#background)"/>
+  <g class="row">
+    <rect x="32" y="28" width="896" height="76" rx="14"/>
+    <rect x="32" y="128" width="896" height="76" rx="14"/>
+    <rect x="32" y="328" width="896" height="86" rx="14"/>
+    <rect x="32" y="438" width="896" height="92" rx="14"/>
+  </g>
+  <rect x="32" y="228" width="896" height="76" rx="14" class="review"/>
+  <path class="wire" d="M64 105V124"/>
+  <path class="wire" d="M64 205V224"/>
+  <path class="wire" d="M64 305V324"/>
+  <path class="wire" d="M64 415V434"/>
+
+  <g class="role">
+    <text x="56" y="54">CONTROL PLANE</text>
+    <text x="56" y="154">PLUMB</text>
+    <text x="56" y="254" class="review-role">OPERATOR</text>
+    <text x="56" y="356">RIVET</text>
+    <text x="56" y="465">FOLIO · CONTROL PLANE</text>
+  </g>
+  <g class="heading">
+    <text x="56" y="81">Queue the thread</text>
+    <text x="56" y="181">Draft the spec</text>
+    <text x="56" y="281">Review and approve</text>
+    <text x="56" y="383">Implement and verify</text>
+    <text x="56" y="492">Hand off the result</text>
+  </g>
+  <g class="detail">
+    <text x="338" y="60">Accept the request and attachments, pin model choices,</text>
+    <text x="338" y="82">and snapshot the factory revision.</text>
+    <text x="338" y="160">Send the prompt and allowed tools to the model provider.</text>
+    <text x="338" y="182">Return an OpenSpec proposal, design, tasks, and requirements.</text>
+    <text x="338" y="260">Pause at the gate. Edit the draft, request changes, or approve it.</text>
+    <text x="338" y="282">Approval starts implementation.</text>
+    <text x="338" y="357">Work in an isolated Git workspace, with up to 25 model rounds.</text>
+    <text x="338" y="379">Run configured checks offline in Docker and record their output.</text>
+    <text x="338" y="470">Write the handoff and keep the Git patch and execution trace.</text>
+    <text x="338" y="492">For opted-in projects, push a branch and open a draft GitHub PR.</text>
+  </g>
+</svg>

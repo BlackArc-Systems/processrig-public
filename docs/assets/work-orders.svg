@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="340" viewBox="0 0 960 340" role="img" aria-labelledby="title description">
+  <title id="title">Factories and work orders</title>
+  <desc id="description">A versioned factory defines a blueprint. The blueprint has worker stages and human approval gates. Workers use skills, models, and tools with approved connections. Automations can start a thread that runs the blueprint. Each thread has a workspace and produces artifacts such as a spec, patch, or pull request.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#456822"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      .lane { fill: #fffffb; stroke: #dfe2d5; }
+      .box { fill: #f2f3eb; stroke: #cbd0be; }
+      .label { fill: #456822; font: 700 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 1.2px; }
+      .heading { fill: #1a1e16; font-size: 18px; font-weight: 700; }
+      .detail { fill: #515b49; font-size: 14px; }
+      .wire { fill: none; stroke: #456822; stroke-width: 1.8; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="960" height="340" rx="22" fill="#f7f7f2"/>
+  <rect x="24" y="22" width="912" height="124" rx="16" class="lane"/>
+  <rect x="24" y="194" width="912" height="124" rx="16" class="lane"/>
+  <text x="44" y="47" class="label">FACTORY DEFINITION</text>
+  <text x="44" y="219" class="label">WORK ORDER</text>
+
+  <g class="box">
+    <rect x="44" y="60" width="168" height="70" rx="11"/>
+    <rect x="240" y="60" width="180" height="70" rx="11"/>
+    <rect x="448" y="60" width="194" height="70" rx="11"/>
+    <rect x="670" y="60" width="246" height="70" rx="11"/>
+    <rect x="44" y="232" width="168" height="70" rx="11"/>
+    <rect x="240" y="232" width="180" height="70" rx="11"/>
+    <rect x="448" y="232" width="194" height="70" rx="11"/>
+    <rect x="670" y="232" width="246" height="70" rx="11"/>
+  </g>
+  <path class="wire" d="M212 95H239"/>
+  <path class="wire" d="M420 95H447"/>
+  <path class="wire" d="M642 95H669"/>
+  <path class="wire" d="M212 267H239"/>
+  <path class="wire" d="M420 267H447"/>
+  <path class="wire" d="M642 267H669"/>
+  <path class="wire" stroke-dasharray="5 4" d="M330 232V131"/>
+
+  <g class="heading">
+    <text x="60" y="89">Factory</text>
+    <text x="256" y="89">Blueprint</text>
+    <text x="464" y="89">Stages &amp; gates</text>
+    <text x="686" y="89">Workers</text>
+    <text x="60" y="261">Automation</text>
+    <text x="256" y="261">Thread</text>
+    <text x="464" y="261">Workspace</text>
+    <text x="686" y="261">Artifacts</text>
+  </g>
+  <g class="detail">
+    <text x="60" y="112">Versioned team setup</text>
+    <text x="256" y="112">Workflow</text>
+    <text x="464" y="112">Tasks and approvals</text>
+    <text x="686" y="112">Skills, models, and connected tools</text>
+    <text x="60" y="284">Cron, trigger, or hook</text>
+    <text x="256" y="284">One work order</text>
+    <text x="464" y="284">Isolated Git working copy</text>
+    <text x="686" y="284">Spec, Git patch, or draft PR</text>
+    <text x="342" y="175">Runs the blueprint</text>
+  </g>
+</svg>
