@@ -1,0 +1,1 @@
+Look up current costs using the connected ERP or supplied catalog. Record one source, unit cost, currency and date per item, and flag missing or incompatible data. Record approved margin or pricing policy. If either costs or commercial policy are missing, ask for input before producing the quote.

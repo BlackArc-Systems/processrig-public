@@ -38,10 +38,10 @@ function checkFiles(files) {
 const domains = {
   software: null,
   "coding-workflow": null,
+  "service-intake": null,
   "v-model": null,
   aldc: null,
-  quoting: ['Quote workflow', 'scope and price a quote', 'Identify the customer requirements, quantities, assumptions and pricing evidence.',
-    'Build the quote and check quantities, unit prices, totals, margins and exclusions. Record any missing pricing evidence.'],
+  quoting: null,
   finance: ['Analysis workflow', 'analyze financial information', 'Identify the requested analyses, period, units, evidence and calculation assumptions.',
     'Analyze the supplied data. Reconcile totals, show calculations, and cite supporting inputs and uncertainties.'],
   engineering: ['Engineering workflow', 'review an engineering request', 'Identify functional requirements, interfaces, constraints and acceptance criteria.',
@@ -139,6 +139,8 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const builtIn = await loadFactory(configuredDirectory, { sharedSources })
   const base = await readSources(starterDirectory)
+  const quoting = await readSources(join(starterDirectory, '../examples/quoting'))
+  const serviceIntake = await readSources(join(starterDirectory, '../examples/service-intake'))
   const coding = codingTemplateDirectory ? await readSources(codingTemplateDirectory) : null
   const entries = new Map([['default', { definition: builtIn, directory: configuredDirectory, revision: builtIn.digest, editable: false }]])
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -210,7 +212,8 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     if (files === undefined) {
       if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new HttpError(400, 'Name must contain 1 to 120 characters')
       if (template === 'coding-workflow' && !coding) throw new HttpError(400, 'No local coding workflow template is configured')
-      files = starter(template, name.trim(), template === 'coding-workflow' ? coding : base)
+      const sourceTemplate = { 'coding-workflow': coding, quoting, 'service-intake': serviceIntake }[template] ?? base
+      files = starter(template, name.trim(), sourceTemplate)
     } else {
       checkFiles(files)
     }
@@ -251,11 +254,16 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     const { files } = await source(id)
     const path = 'automations/' + automationId + '/automation.md'
     const hook = body.hook
+    const webhook = body.webhookSource
+    if (webhook !== undefined && (hook || body.source || body.poll ||
+        !get(id).definition.webhooks.some(({ id }) => id === webhook))) {
+      throw new HttpError(400, 'Choose a webhook defined in this factory')
+    }
     if (hook && (typeof hook !== 'object' || Array.isArray(hook))) throw new HttpError(400, 'Provide a lifecycle hook')
     if (hook && Boolean(files[path]) !== (body.replace === true)) throw new HttpError(409, 'The hook source already exists or has been removed')
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 120 ||
         typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 8000 ||
-        (!hook && (typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120))) {
+        (!hook && !webhook && (typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120))) {
       throw new HttpError(400, 'Provide a name, a trigger and worker instructions')
     }
     if (hook) {
@@ -266,7 +274,7 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     }
     const extension = {
       enabled: body.enabled === true, blueprintId: body.blueprintId || 'coding-workflow',
-      ...(!hook && { timezone: body.timezone || 'UTC' }),
+      ...(!hook && !webhook && { timezone: body.timezone || 'UTC' }),
       ...(hook?.targetFactory && hook.targetFactory !== id && { targetFactory: hook.targetFactory }),
       ...(hook?.waitForCompletion && { waitForCompletion: true }),
       ...(hook?.includeOutput && { includeOutput: true }),
@@ -277,7 +285,8 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     const frontmatter = {
       displayName: body.name.trim(),
       triggers: hook ? [{ provider: 'processrig', event: hook.event, filter: hook.filter ?? {} }]
-        : [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
+        : webhook ? [{ provider: 'webhook', event: 'received', filter: { source: webhook } }]
+          : [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
       'x-blackarc': extension,
     }
     if (hook && files[path]) {

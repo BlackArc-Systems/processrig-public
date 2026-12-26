@@ -1,5 +1,12 @@
 # ProcessRig release notes
 
+## 0.3.0
+
+- **Ticket and email intake.** Set up a Jira Cloud connection in Settings, or bind Composio Gmail reads for email-based workflows. Create and edit schedules with time zones, frequencies, and day checkboxes.
+- **Factory Studio.** Browse worker folders with nested skills and tool notes, configure a later OpenSpec gate, select the stage for rejected work, and bind scripts to approved local Linux runners.
+- **Business workflow templates.** Run quote and service requests through multiple workers, human review, and downloadable handoffs.
+- **Shared components.** Use registered Git sources for reusable skills and other factory resources. [OFS compatibility boundaries](ofs-compatibility-ledger.md)
+
 ## 0.2.0 preview
 
 - **Needs input.** Model-backed workers can pause a thread for an operator answer or text attachment. Pending requests survive a restart and free the worker slot while waiting.

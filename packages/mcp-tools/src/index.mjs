@@ -187,7 +187,7 @@ export async function loadMcpTools(config, bindings = {}, signal, fetchImpl = fe
     })
   try {
     const groups = await Promise.all(allowed.map(async ({ profile, names }) => {
-      const client = new Client({ name: 'processrig', version: '0.2.0' }, {
+      const client = new Client({ name: 'processrig', version: '0.3.0' }, {
         versionNegotiation: { mode: 'auto' },
         listMaxPages: 4,
       })

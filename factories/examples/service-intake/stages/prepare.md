@@ -1,0 +1,1 @@
+Write deliverables/service-handoff.md with the request reference, priority rationale, proposed owner and action, acceptance checks, and a draft response. Fold operator rework feedback into the revised draft.

@@ -6,6 +6,7 @@ import { loadComposioTools } from '../../composio/src/index.mjs'
 import { verifyRemotely } from '../../sandbox/src/remote-runner.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { verifyWorkspace } from '../../sandbox/src/runner.mjs'
+import { runnerToolCommand, runnerToolDefinition } from '../../sandbox/src/runner-tools.mjs'
 import { effectiveMcpBindings, networkAllows } from '../../factory-policy/src/index.mjs'
 import { checkHookPolicies, HookDenied } from '../../factory-policy/src/hooks.mjs'
 import { inspectWorkspacePatch, useWorkspaceTool } from '../../sandbox/src/index.mjs'
@@ -101,6 +102,8 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
   try {
     const integrationTools = [...composioTools, ...customTools, ...mcp.tools]
     const integrations = new Map(integrationTools.map(({ definition, execute }) => [definition.function.name, execute]))
+    const scripts = new Map(repo && runner && !artifactRevision
+      ? (thread.definition.runnerTools ?? []).filter(({ name }) => allowed(name)).map((script) => [script.name, script]) : [])
     const readAccess = attachedRepositories?.size ? readTools.map((entry) => ({
       ...entry, function: { ...entry.function, parameters: { ...entry.function.parameters,
         properties: { ...entry.function.parameters.properties,
@@ -111,6 +114,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
     const workspaceTools = [...readAccess, ...(repo && !artifactRevision ? [diffTool] : []),
       ...(canWrite ? scopedWrites : []), ...(canVerify ? [verificationTool] : [])]
     const tools = [...workspaceTools.filter((entry) => allowed(entry.function.name)), ...integrationTools.map(({ definition }) => definition)]
+    tools.push(...[...scripts.values()].map(runnerToolDefinition))
     const canPause = canRequestInput
     if (canPause) tools.push(inputTool)
     if (delegates.length) tools.push({ type: 'function', function: {
@@ -142,7 +146,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
         'Use tools for actual file changes when appropriate. Report what was verified. Remote updates are unavailable.',
         canVerify ? 'Use verify for project checks. Its filesystem changes are disposable.' : 'Command execution is unavailable.',
         'For research, inspect the repository and supplied context. Web access is unavailable.',
-        canPause && 'If required information is missing, call request_input on its own. Ask for a specific answer or file, explain why you need it, and summarize any work done that the next worker turn should know. Never ask for credentials in chat. Treat operatorInputs as direct operator responses and attachments as evidence. Inspect existing files before repeating work.',
+        canPause && 'If information truly blocks progress, call request_input on its own with a specific question and reason. Check the request, attachments, and operatorInputs first. Never ask the operator to repeat information already supplied or to send credentials. Continue with reasonable assumptions for reversible decisions. Inspect existing files before repeating work.',
       ].filter(Boolean).join('\n\n') },
       { role: 'user', content: JSON.stringify({
         title: thread.title,
@@ -217,6 +221,12 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
             const patch = (await inspectWorkspacePatch(repo, deadline)).toString('utf8')
             content = patch.length > 24_000 ? patch.slice(0, 24_000) + '\n[Diff truncated. Read affected files for more context.]' : patch || 'No changes.'
             ok = true
+          } else if (scripts.has(call.name)) {
+            const result = await verifyWorkspace(repo, image, runnerToolCommand(scripts.get(call.name), args), deadline, runner)
+            evidence = { exitCode: result.exitCode, stdout: redact(result.stdout || '').slice(0, 8000),
+              stderr: redact(result.stderr || '').slice(0, 8000) }
+            content = JSON.stringify(evidence)
+            ok = result.exitCode === 0
           } else if (call.name === 'verify') {
             const result = remoteRunner && !runner
               ? await verifyRemotely(repo, remoteRunner, args?.command, deadline)

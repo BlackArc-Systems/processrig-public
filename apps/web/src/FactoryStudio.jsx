@@ -12,6 +12,7 @@ const starters = [
   ["software", "Software", "Design, build, and document software changes"],
   ["coding-workflow", "Coding workflow", "Brainstorm, build, deepen, specify, implement, and review with approval gates"],
   ["quoting", "Quoting", "Collect requirements and prepare quotes"],
+  ["service-intake", "Service intake", "Triage a request and approve a service handoff"],
   ["finance", "Finance", "Research and review financial operations"],
   ["engineering", "Engineering", "Investigate and document technical work"],
   ["v-model", "V-model", "Pair development stages with verification and validation"],
@@ -23,9 +24,7 @@ const fileGroups = [
   ["Manifest", file => file === "factory.yaml"],
   ["Shared imports", file => file.startsWith("imports/")],
   ["Shared overrides", file => isOverridePath(file)],
-  ["Workers", file => /^workers\/[^/]+\/worker\.md$/.test(file)],
-  ["Worker skills", file => /^workers\/[^/]+\/skills\//.test(file)],
-  ["Worker tools", file => /^workers\/[^/]+\/tools\//.test(file)],
+  ["Workers", file => file.startsWith("workers/") && !isOverridePath(file)],
   ["Skills", file => file.startsWith("skills/")],
   ["Automations", file => file.startsWith("automations/") && !isOverridePath(file)],
   ["Stage prompts", file => file.startsWith("stages/")],
@@ -185,16 +184,36 @@ function ImportFactory({ onImport, onClose, busy }) {
 }
 
 function FileList({ files, baseline, current, onPick }) {
+  const fileButton = (path, label = sourceLabel(path)) =>
+    <button type="button" key={path} className="fs-file" title={path} aria-pressed={current === path} onClick={() => onPick(path)}>
+      <FileCode2 size={15}/><span>{label}</span>
+      {files[path] !== baseline[path] && <span className="fs-unsaved-dot" aria-label="Unsaved"/>}
+    </button>;
+  function workerFolders(paths) {
+    const workers = [...new Set(paths.map(path => path.split("/")[1]))];
+    return workers.map((worker) => {
+      const prefix = "workers/" + worker + "/";
+      const owned = paths.filter(path => path.startsWith(prefix));
+      return <details className="fs-worker-folder" key={worker} open>
+        <summary><FolderOpen size={15}/>{worker}/</summary>
+        {owned.includes(prefix + "worker.md") && fileButton(prefix + "worker.md", "worker.md")}
+        {["skills", "tools"].map((folder) => {
+          const children = owned.filter(path => path.startsWith(prefix + folder + "/"));
+          return children.length > 0 && <details key={folder} className="fs-worker-folder" open>
+            <summary><FolderOpen size={14}/>{folder}/</summary>
+            {children.map(path => fileButton(path, path.slice(prefix.length + folder.length + 1)))}
+          </details>;
+        })}
+      </details>;
+    });
+  }
   return <div className="fs-file-list">
     <div className="fs-file-list-title"><h3>Source files</h3></div>
     {fileGroups.map(([label, includes]) => {
       const paths = Object.keys(files).filter(includes).sort();
       return paths.length === 0 ? null : <div key={label} className="fs-file-group">
         <h4>{label}</h4>
-        {paths.map(path => <button type="button" key={path} className="fs-file" title={path} aria-pressed={current === path} onClick={() => onPick(path)}>
-          <FileCode2 size={15}/><span>{sourceLabel(path)}</span>
-          {files[path] !== baseline[path] && <span className="fs-unsaved-dot" aria-label="Unsaved"/>}
-        </button>)}
+        {label === "Workers" ? workerFolders(paths) : paths.map(path => fileButton(path))}
       </div>;
     })}
   </div>;
@@ -205,7 +224,7 @@ const importKinds = [
   ["automation", "Automation"], ["stage", "Stage prompt"], ["runner", "Runner"], ["webhook", "Webhook"], ["scorer", "Scorer"],
   ["benchmark-suite", "Benchmark suite"], ["benchmark-task", "Benchmark task"], ["import", "Shared import"],
 ];
-const workerToolIds = ["list_files", "read_file", "write_file", "delete_file", "verify"];
+const workerToolIds = ["list_files", "read_file", "read_diff", "write_file", "delete_file", "verify"];
 
 function pathForMarkdown(file, kind, worker = "worker", tool = "verify") {
   const name = toId(file.name.replace(/\.(?:md|markdown|ya?ml)$/i, "")) || kind;

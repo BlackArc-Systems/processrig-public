@@ -6,6 +6,7 @@ import { normalizeHttpToolIds } from '../../http-tools/src/index.mjs';
 import { normalizeComposioBindings } from '../../composio/src/index.mjs';
 import { componentName, normalizeRunner, normalizeWebhook, normalizeNetwork } from '../../factory-policy/src/index.mjs';
 import { loadEvaluation } from '../../evaluation/src/load.mjs';
+import { normalizeRunnerTools } from '../../sandbox/src/runner-tools.mjs';
 import { compileHooks, executionSettings, factoryRepositories } from './semantics.mjs';
 import { sharedFactoryValidationShape } from './shared-prompts.mjs';
 import { createHash } from 'node:crypto';
@@ -136,7 +137,8 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     throw new Error('factory.yaml: x-blackarc.systemPrompt must contain 1 to 24,000 characters');
   }
   const workspaceTools = ['list_files', 'read_file', 'write_file', 'delete_file', 'verify'];
-  const allowedTools = [...workspaceTools, 'read_diff'];
+  const runnerTools = normalizeRunnerTools(extension.runnerTools);
+  const allowedTools = [...workspaceTools, 'read_diff', ...runnerTools.map(({ name }) => name)];
   if (extension.githubDelivery !== undefined && !['manual', 'automatic'].includes(extension.githubDelivery)) {
     throw new Error('factory.yaml: x-blackarc.githubDelivery must be manual or automatic');
   }
@@ -213,8 +215,9 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     }
     const localSkills = await loadSkills(await discoverSkills('workers/' + id + '/skills'));
     const skillList = [...localSkills, ...skills.filter((skill) => !localSkills.some(({ name }) => name === skill.name))];
-    if (workerSkills !== undefined && (!Array.isArray(workerSkills) || workerSkills.some((path) => ![...skills, ...localSkills].some((skill) => skill.path === path)))) {
-      throw new Error(file + ': worker skills must list paths configured in factory.yaml');
+    const selects = (skill, value) => skill.path === value || skill.name === value;
+    if (workerSkills !== undefined && (!Array.isArray(workerSkills) || workerSkills.some((value) => !skillList.some((skill) => selects(skill, value))))) {
+      throw new Error(file + ': worker skills must list available names or paths');
     }
     const localTools = [];
     for (const entry of await entries('workers/' + id + '/tools')) {
@@ -231,9 +234,9 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     workers.push({
       id, name: data['x-blackarc']?.displayName ?? id, role: data.workerRole ?? 'custom',
       description: data.description ?? '', prompt, ...settings,
-      provider, tools: localTools.length ? localTools.map(({ name }) => name) : workerTools, localTools,
+      provider, tools: workerTools ?? (localTools.length ? localTools.map(({ name }) => name) : undefined), localTools,
       commands,
-      skills: skillList.filter(({ path }) => !workerSkills || workerSkills.includes(path)),
+      skills: skillList.filter((skill) => !workerSkills || workerSkills.some((value) => selects(skill, value))),
       runner, networkPolicy: normalizeNetwork(data.networkPolicy), secretNames: data.secrets ?? defaults.secrets ?? governance.secretNames,
       hooks: [...(data.hooks ? compileHooks(data.hooks, repositories.lookup, file) : defaultHooks), ...governance.hooks],
       mcpServers: data.mcpServers ?? defaults.mcpServers ?? manifest.mcpServers,
@@ -470,7 +473,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     .update(imports.length ? JSON.stringify(imports) : '')
     .digest('hex');
   governance.workerPolicies = workers.map(({ id, runner, networkPolicy, secretNames, hooks, tools }) => ({ id, runner, networkPolicy, secretNames, hooks, tools }));
-  return { name: manifest.name, version: manifest.schemaVersion, digest, blueprints, workers, skills, tools: toolIds,
+  return { name: manifest.name, version: manifest.schemaVersion, digest, blueprints, workers, skills, tools: toolIds, runnerTools,
     projects, repositories: repositories.entries, composio, mcp, customTools, automations, systemPrompt, governance, runners, webhooks, scorers, suites, imports,
     dynamicWorkers: !blueprint, evaluationDefaults: { model: manifest.scorerDefaults?.model }, githubDelivery: extension.githubDelivery };
 }
