@@ -153,11 +153,14 @@ function eventFor(item, profile) {
   const prompt = safeText(profile.type === 'jira' ? jiraText(rawPrompt) : typeof rawPrompt === 'string' ? rawPrompt : '', profile)
     .trim().slice(0, 6_000)
   const context = JSON.stringify(redact(at(item, profile.contextPath), profile)) ?? ''
+  const jiraKey = profile.type === 'jira' && typeof item?.key === 'string' && /^[A-Z][A-Z0-9_]*-\d{1,12}$/.test(item.key) &&
+    safeText(item.key, profile) === item.key ? item.key : undefined
   return {
     id,
     title,
     prompt,
     context: context.length <= 6_000 ? context : context.slice(0, 5_986) + '… [truncated]',
+    ...(jiraKey && { reference: { kind: 'jira', key: jiraKey, url: new URL('/browse/' + jiraKey, profile.url).href } }),
   }
 }
 

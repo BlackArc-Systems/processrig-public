@@ -90,7 +90,7 @@ function shortTitle(prompt) {
   return title.slice(0, end > 68 ? end : 94) + "…";
 }
 
-function Composer({ factory, blueprints = factory.blueprints, initial = {}, create, busy }) {
+function Composer({ factory, blueprints = factory.blueprints, initial = {}, create, busy, commands = [] }) {
   const [prompt, setPrompt] = useState(initial.prompt || "");
   const [blueprintId, setBlueprint] = useState(initial.blueprintId || blueprints[0]?.id);
   const [projectId, setProject] = useState(initial.projectId ?? factory.projects[0]?.id ?? "");
@@ -157,6 +157,17 @@ function Composer({ factory, blueprints = factory.blueprints, initial = {}, crea
       </button>)}</div>}
     {attachmentError && <p className="error attachment-error" role="alert">{attachmentError}</p>}
     <div className="composer-toolbar">
+      {commands.length > 0 && <label className="picker"><Terminal size={15}/><select aria-label="Worker command"
+        value={commands.find((name) => prompt.match(/^\/(\S+)/)?.[1] === name) ?? ""}
+        onChange={(event) => {
+          const command = event.target.value;
+          const text = prompt.replace(/^\/[^\s]+\s*/, "");
+          setPrompt(command ? "/" + command + " " + text : text);
+          input.current?.focus();
+        }}>
+        <option value="">Choose command</option>
+        {commands.map((name) => <option value={name} key={name}>/{name}</option>)}
+      </select><ChevronDown size={12}/></label>}
       {!focusedChat && <label className="picker"><Waypoints size={15}/><select aria-label={blueprint?.conversational ? "Worker" : "Workflow"} value={blueprint?.id || ""} onChange={(event) => setBlueprint(event.target.value)}>
         {blueprints.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select><ChevronDown size={12}/></label>}
@@ -222,6 +233,7 @@ function WorkerChat({ factory, threads, create, busy, view }) {
   const workers = factory.blueprints.filter(({ conversational }) => conversational);
   const blueprint = workers.find(({ id }) => id === view) || workers[0];
   const conversations = threads.filter(({ blueprintId }) => blueprintId === blueprint?.id);
+  const commands = factory.workers.find(({ id }) => id === blueprint?.id)?.commands;
   return <>
     <div className="page-heading"><div><h1>Worker Chat</h1><p>{factory.name}</p></div></div>
     <div className="chat-layout">
@@ -229,7 +241,7 @@ function WorkerChat({ factory, threads, create, busy, view }) {
       {blueprint && <div className="chat-main">
         <section className="panel chat-compose">
           <div className="section-heading"><h2>Message {blueprint.name}</h2></div>
-          <Composer key={blueprint.id} factory={factory} blueprints={[blueprint]} create={create} busy={busy}/>
+          <Composer key={blueprint.id} factory={factory} blueprints={[blueprint]} create={create} busy={busy} commands={commands}/>
         </section>
         <section className="panel">
           <div className="section-heading"><h2>Past conversations</h2></div>
@@ -319,7 +331,7 @@ const factorySections = [
   ["source", "Blueprint & files"], ["imports", "Imports"], ["stages", "Stages"], ["models", "Worker models"], ["automation", "Automations"],
   ["tools", "Tools & skills"], ["runners", "Runners"], ["webhooks", "Webhooks"], ["runtime", "Runtime"],
 ];
-const settingsSections = [["providers", "Provider credentials"], ["composio", "Composio"], ["github", "GitHub"]];
+const settingsSections = [["providers", "Provider credentials"], ["jira", "Jira"], ["composio", "Composio"], ["github", "GitHub"]];
 const evaluationSections = [["scores", "Scores"], ["benchmarks", "Benchmarks"]];
 const governanceSections = [["policy", "Policy"], ["audit", "Audit trail"]];
 
@@ -336,7 +348,8 @@ function Factory({ factory, activate, refresh, view, file, stage, hook }) {
     <div hidden={section !== "source"}>
       <React.Suspense fallback={<p role="status">Loading Factory Studio…</p>}>
         <FactoryStudio factoryId={factory.id} activeRevision={factory.revision} initialFile={section === "source" ? file : null}
-          initialStage={section === "source" ? stage : null} availableWorkers={factory.workers} onActivate={activate} onChanged={refresh}/>
+          initialStage={section === "source" ? stage : null} availableWorkers={factory.workers}
+          codingTemplateConfigured={factory.codingTemplateConfigured} onActivate={activate} onChanged={refresh}/>
       </React.Suspense>
     </div>
     <React.Suspense fallback={<p role="status">Loading factory configuration…</p>}>
@@ -614,6 +627,7 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
         </div>
         {tab === "Trace" ? <Trace events={thread.events}/> : <div className="messages">
           <Message name="You" time={thread.createdAt}><div className="user-text">{thread.prompt}</div>
+            {thread.intake?.kind === "jira" && <p><a href={thread.intake.url} target="_blank" rel="noreferrer">Open Jira issue {thread.intake.key}<ArrowUpRight size={13}/></a></p>}
             {thread.attachments?.length > 0 && <div className="attachment-chips">{thread.attachments.map(({ name }) => <span key={name}><Paperclip size={13}/>{name}</span>)}</div>}
           </Message>
           {thread.outputs.map((output, index) => <React.Fragment key={index}>
@@ -648,10 +662,11 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
               <button className="secondary" onClick={() => open("review", review?.id)}><Files size={16}/> Review draft</button>
               {review && <small className="ar-revision-label">Latest revision · v{review.revision}</small>}
             </div>
-            <label><span className="sr-only">Approval note</span><textarea placeholder="Add a decision note (optional)" value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={2}/></label>
+            <label><span className="sr-only">Approval note</span><textarea placeholder={stage?.rejectTo ? "Explain what needs to change before returning this work" : "Add a decision note (optional)"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={2}/></label>
             {review?.canRequestChanges && <small>Add a note describing what the worker should revise.</small>}
             <div className="gate-actions">
-              <button className="secondary" disabled={busy || review?.pending} onClick={() => decide("reject")}>Reject</button>
+              <button className="secondary" disabled={busy || review?.pending || (stage?.rejectTo && !note.trim())}
+                onClick={() => decide("reject")}>{stage?.rejectTo ? "Return for rework" : "Reject"}</button>
               {review?.canRequestChanges && <button className="secondary" disabled={busy || !note.trim()} onClick={requestChanges}>Request changes</button>}
               <button className="primary" disabled={busy || review?.pending} onClick={() => decide("approve")}><Check size={16}/> Approve</button>
             </div>

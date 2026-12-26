@@ -10,6 +10,7 @@ import "./factory-studio.css";
 
 const starters = [
   ["software", "Software", "Design, build, and document software changes"],
+  ["coding-workflow", "Coding workflow", "Brainstorm, build, deepen, specify, implement, and review with approval gates"],
   ["quoting", "Quoting", "Collect requirements and prepare quotes"],
   ["finance", "Finance", "Research and review financial operations"],
   ["engineering", "Engineering", "Investigate and document technical work"],
@@ -72,7 +73,7 @@ function starterFile(path) {
   return "Describe the work this stage must complete and what evidence it should produce.\n";
 }
 
-function CreateFactory({ onCreate, onClose, busy }) {
+function CreateFactory({ onCreate, onClose, busy, codingTemplateConfigured }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState(null);
   const [starter, setStarter] = useState("software");
@@ -91,7 +92,7 @@ function CreateFactory({ onCreate, onClose, busy }) {
     </div>
     <fieldset>
       <legend>Starter template</legend>
-      <div className="fs-starters">{starters.map(([id, label, summary]) =>
+      <div className="fs-starters">{starters.filter(([id]) => id !== "coding-workflow" || codingTemplateConfigured).map(([id, label, summary]) =>
         <label className="fs-starter" key={id}><input type="radio" name="template" value={id} checked={id === starter} onChange={() => setStarter(id)}/>
           <span><strong>{label}</strong><small>{summary}</small></span>
         </label>)}</div>
@@ -401,7 +402,7 @@ function AddFile({ mode, files, initialPath, onAdd, onClose }) {
   </form>;
 }
 
-export default function FactoryStudio({ factoryId, activeRevision, initialFile, initialStage, availableWorkers, onActivate, onChanged }) {
+export default function FactoryStudio({ factoryId, activeRevision, initialFile, initialStage, availableWorkers, codingTemplateConfigured, onActivate, onChanged }) {
   const [factories, setFactories] = useState([]);
   const [sourceById, setSources] = useState({});
   const [fileById, setFiles] = useState({});
@@ -597,7 +598,7 @@ export default function FactoryStudio({ factoryId, activeRevision, initialFile, 
         </div>
       </div>
 
-      {setup === "create" && <CreateFactory onCreate={createFactory} onClose={() => openSetup("create")} busy={busy === "create"}/>}
+      {setup === "create" && <CreateFactory onCreate={createFactory} onClose={() => openSetup("create")} busy={busy === "create"} codingTemplateConfigured={codingTemplateConfigured}/>}
       {setup === "import" && <ImportFactory onImport={createFactory} onClose={() => openSetup("import")} busy={busy === "create"}/>}
       {factories.length > 0 && <div className="fs-catalog">
         {factories.map(factory => <button type="button" key={factory.id} className="fs-factory" aria-pressed={selected === factory.id} onClick={() => inspect(factory.id)} disabled={Boolean(busy)}>
@@ -616,7 +617,7 @@ export default function FactoryStudio({ factoryId, activeRevision, initialFile, 
       {!source ? (sourceError ? <p className="fs-error" role="alert">{sourceError}</p> : <p role="status">Loading factory source…</p>) :
         !source.editable ? <>
           <p className="fs-dialog-message">This starter factory is read-only. Create an editable factory to continue.</p>
-          <CreateFactory onCreate={body => createFactory(body, true)} onClose={() => setAdding(null)} busy={busy === "create"}/>
+          <CreateFactory onCreate={body => createFactory(body, true)} onClose={() => setAdding(null)} busy={busy === "create"} codingTemplateConfigured={codingTemplateConfigured}/>
         </> : adding === "worker" ? <UploadWorkerFolder files={source.files} onAdd={addFiles} onClose={() => setAdding(null)}/> :
           <AddFile key={adding + (adding === "linked" ? initialFile : "")} mode={adding} files={source.files}
             initialPath={adding === "linked" ? initialFile : null} onClose={() => setAdding(null)} onAdd={addFiles}/>}

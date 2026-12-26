@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { CalendarClock, CircleAlert, Play, Plus, Waypoints } from "lucide-react";
 import { request } from "./client";
 import HookForm from "./HookForm";
+import ScheduleFields from "./ScheduleFields";
 import { isLifecycleOnly, lifecycleEvents } from "../../../packages/automation/src/lifecycle.mjs";
 
 const date = (value) => value ? new Date(value).toLocaleString() : "—";
@@ -14,6 +15,7 @@ function ScheduleForm({ factory, options, save, busy }) {
   return <form className="schedule-form" onSubmit={(event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (!data.cron) { save(null, "Select at least one day."); return; }
     const action = choice.startsWith("feed:") ? { source: choice.slice(5) } : {};
     if (tool) {
       try {
@@ -33,8 +35,7 @@ function ScheduleForm({ factory, options, save, busy }) {
       {options.sources.map((source) => <option key={source} value={"feed:" + source}>Poll feed · {source}</option>)}
       {options.tools.map((item, index) => <option key={item.kind + item.tool} value={"tool:" + index}>Poll tool · {item.tool}</option>)}
     </select></label>
-    <label>Cron<input name="cron" required defaultValue="*/15 * * * *" placeholder="*/15 * * * *"/></label>
-    <label>Timezone<input name="timezone" required defaultValue="UTC" placeholder="America/Chicago"/></label>
+    <ScheduleFields/>
     <label>Workflow or worker<select name="blueprintId">{factory.blueprints.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
     <label>Repository<select name="projectId"><option value="">New workspace</option>{factory.projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
     {tool && <>
@@ -113,6 +114,21 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
     finally { setBusy(""); }
   }
 
+  async function updateTiming(event, rule) {
+    event.preventDefault();
+    const { cron, timezone } = Object.fromEntries(new FormData(event.currentTarget));
+    if (!cron) { setError("Select at least one day."); return; }
+    setBusy("save");
+    setError("");
+    try {
+      await request(endpoint + "/automations/" + encodeURIComponent(rule.id), { revision: factory.revision, cron, timezone }, "PATCH");
+      create(null);
+      setNotice("Schedule timing updated.");
+      onChanged?.();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(""); }
+  }
+
   const edited = creating?.rule;
   const open = (kind, rule) => { create(creating?.kind === kind && creating?.rule?.id === rule?.id ? null : { kind, rule }); setError(""); };
   return <section className="panel configuration schedule-panel">
@@ -123,6 +139,14 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
       </div>}
     </div>
     {creating?.kind === "schedule" && <ScheduleForm factory={factory} options={options} save={save} busy={Boolean(busy)}/>}
+    {creating?.kind === "timing" && <form key={edited.id} className="schedule-form" onSubmit={(event) => updateTiming(event, edited)}>
+      <h3 className="schedule-wide">{edited.name}</h3>
+      <ScheduleFields schedule={edited.schedules[0]} timezone={edited.timezone}/>
+      <div className="schedule-wide schedule-actions">
+        <button className="secondary" type="button" onClick={() => create(null)}>Cancel</button>
+        <button className="primary" disabled={Boolean(busy)}>Save timing</button>
+      </div>
+    </form>}
     {creating?.kind === "hook" && <HookForm key={edited?.id ?? "new"} factory={factory} targets={options.targets ?? []}
       rule={edited} preset={creating.preset} save={saveHook} busy={Boolean(busy)}/>}
     {factory.automations?.length > 0 ? <ul className="automation-list">{factory.automations.map((rule) => <li key={rule.id}>
@@ -134,6 +158,8 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
         {rule.lastPoll && <small>{rule.lastPoll.status === "failed" ? rule.lastPoll.error : rule.lastPoll.status === "polling"
           ? "Polling…" : "Last poll started " + rule.lastPoll.created + " threads"}</small>}</div>
       <div className="schedule-actions">
+        {factory.editable && rule.schedules?.length === 1 && !rule.id.includes("/") &&
+          <button className="secondary" aria-pressed={edited?.id === rule.id} disabled={Boolean(busy)} onClick={() => open("timing", rule)}>Edit timing</button>}
         {factory.editable && isLifecycleOnly(rule) && rule.hooks.length === 1 && !rule.id.includes("/") &&
           <button className="secondary" aria-pressed={edited?.id === rule.id} disabled={Boolean(busy)} onClick={() => open("hook", rule)}>Edit hook</button>}
         {factory.editable && <button className="secondary" disabled={Boolean(busy)} onClick={() => toggle(rule)}>{rule.enabled ? "Pause" : "Enable"}</button>}

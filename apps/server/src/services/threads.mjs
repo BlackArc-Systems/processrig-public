@@ -59,6 +59,13 @@ function activeReview(thread) {
   return thread.artifactReviews?.findLast((review) => review.gateKey === gateKey(thread.state))
 }
 
+function specApproved(thread, blueprint) {
+  const stageId = blueprint.specStage ?? blueprint.start
+  const gate = blueprint.stages.find(({ id }) => id === stageId)?.gates.find(({ when }) => !when)
+  return thread.state.history.some((entry) => entry.stageId === stageId &&
+    entry.decisions.some(({ approved, gateId }) => approved && gateId === gate?.id))
+}
+
 function reviewAccess(thread, review) {
   const current = thread.status === 'waiting' && activeReview(thread)?.id === review.id
   return { canEdit: current && Boolean(review.versions.at(-1).files.length), canRequestChanges: current }
@@ -88,6 +95,7 @@ function publicThread(thread, detail = false) {
     blueprint,
     models: Object.fromEntries(Object.entries(modelSelection ?? {}).map(([worker, { provider, model }]) => [worker, { provider, model }])),
     attachments: attachments.map(({ name, text }) => ({ name, size: Buffer.byteLength(text) })),
+    intake: eventContext?.reference,
     failedAttempts: failedAttempts ?? [],
     outputs: state.history.map(({ stageId, worker, output, decisions }) => ({ stageId, worker, text: output, decisions })),
   }
@@ -222,9 +230,9 @@ export function createThreads(config, factories, store) {
   async function withArtifactReview(thread, repo, signal) {
     if (thread.status !== 'waiting' || activeReview(thread)) return thread
     const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
-    const spec = blueprint.specDriven && thread.stageId === blueprint.start &&
+    const spec = blueprint.specDriven && thread.stageId === (blueprint.specStage ?? blueprint.start) &&
       !(thread.artifactReviews ?? []).some((item) => item.spec) &&
-      !thread.state.history.some((entry) => entry.stageId === blueprint.start && entry.decisions.some(({ approved }) => approved))
+      !specApproved(thread, blueprint)
     const files = await collectReviewFiles({ repo, specDocuments: spec ? thread.specDocuments : undefined, signal })
     const review = createArtifactReview({ id: 'rev_' + randomUUID(), gateId: thread.gate.id, stageId: thread.stageId,
       gateIndex: thread.state.gateIndex, files, output: thread.state.history.at(-1)?.output })
@@ -454,6 +462,7 @@ export function createThreads(config, factories, store) {
             },
             repo, attachedRepositories: attached, hooks: await hooksFor(current, runSignal),
             signal: runSignal, preparingSpec, specPath, delegates,
+            requiresSpecApproval: blueprint.specDriven && !specApproved(thread, blueprint),
             canRequestInput: chain.length === 1 && !thread.benchmark && (thread.stageInputs?.length ?? 0) < stageInputLimit,
             operatorInputs: thread.stageInputs?.filter(({ stageId }) => stageId === stage.id)
               .map(({ question, reason, response, attachments }) => ({ question, reason, response, attachments })),
@@ -526,6 +535,9 @@ export function createThreads(config, factories, store) {
         return
       }
       if (ready.status !== 'ready') {
+        if (ready.status === 'completed' && blueprint.specDriven && !specApproved(thread, blueprint)) {
+          throw new Error('The workflow reached the end before its specification was approved')
+        }
         const next = await withArtifactReview(fromState(thread, ready), repo, signal)
         if (next.status === 'completed' && repo) next.artifact = await completePatch(next, repo, signal)
         signal.throwIfAborted()
@@ -535,7 +547,7 @@ export function createThreads(config, factories, store) {
       const stage = blueprint.stages.find(({ id }) => id === ready.stageId)
       const worker = thread.definition.workers.find(({ id }) => id === stage.worker)
       thread = await beginAttempt(thread, ready, repo, signal)
-      const preparingSpec = blueprint.specDriven && stage.id === blueprint.start && !thread.specDocuments
+      const preparingSpec = blueprint.specDriven && stage.id === (blueprint.specStage ?? blueprint.start) && !thread.specDocuments
       const output = await runStage(stage, repo, thread.state.history, signal, preparingSpec)
       signal.throwIfAborted()
       if (preparingSpec) thread = { ...thread, specDocuments: repo ? await readSpec(repo, thread.id) : demoSpec(thread) }
@@ -713,6 +725,8 @@ export function createThreads(config, factories, store) {
     if (revision > 1 && instance === undefined) throw new HttpError(409, 'Review the latest artifact revision before making a decision.')
     if (!['approve', 'reject'].includes(decision)) throw new HttpError(400, 'Decision must be approve or reject')
     const approved = decision === 'approve'
+    const stage = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)?.stages.find(({ id }) => id === thread.stageId)
+    if (!approved && stage?.rejectTo && !note) throw new HttpError(400, 'Describe the changes needed before returning this work')
     const nextState = applyGateDecision(thread.definition, thread.blueprintId, thread.state, {
       approved, response: note, ...(review && { reviewId: review.id, revision }),
     })
@@ -725,8 +739,7 @@ export function createThreads(config, factories, store) {
       next.finalizing = true
     }
     announceState(save(next, approved ? 'gate.approved' : 'gate.rejected', approved ? 'Gate approved' : 'Gate rejected',
-      { gateId, note, stageId: thread.stageId, worker: thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
-        ?.stages.find(({ id }) => id === thread.stageId)?.worker, reviewId: review?.id, revision }))
+      { gateId, note, stageId: thread.stageId, worker: stage?.worker, reviewId: review?.id, revision }))
     requestPump()
     return get(id)
   }

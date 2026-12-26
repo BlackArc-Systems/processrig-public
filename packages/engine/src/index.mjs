@@ -61,6 +61,7 @@ export function applyGateDecision(definition, blueprintId, state, decision) {
   const history = [...state.history.slice(0, -1), { ...latest, decisions }];
   const updated = { ...state, history, gate: null };
   if (!decision.approved) {
+    if (stage.rejectTo) return transition(updated, stage.rejectTo, stage.parentId, stage.id);
     if (blueprint.specDriven || typeof stage.to === 'string') return { ...updated, status: 'rejected' };
     return transition(updated, stage.to, stage.parentId, stage.id);
   }

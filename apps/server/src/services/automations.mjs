@@ -25,7 +25,7 @@ export function createAutomationScheduler({ config, factories, store, threads, p
     return threads.create({
       title: (event?.title || rule.name).slice(0, 180), prompt: rule.prompt,
       blueprintId: rule.blueprintId, projectId: rule.projectId,
-    }, factoryId, key, event ? { summary: event.prompt, context: event.context, id: event.id } : undefined,
+    }, factoryId, key, event ? { summary: event.prompt, context: event.context, id: event.id, reference: event.reference } : undefined,
     { automation: true, workerOverride: rule.workerOverride })
   }
 

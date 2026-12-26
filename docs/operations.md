@@ -123,6 +123,7 @@ Use a Git checkout with the intended base commit checked out. The service clones
 | `BSF_HTTP_TOOLS` | JSON registry of HTTP tools factories can bind | `{}` |
 | `BSF_MCP_SERVERS` | JSON registry of approved MCP endpoints and exact tool names | `{}` |
 | `BSF_EVENT_SOURCES` | JSON registry of HTTP feeds and Jira Cloud searches | `{}` |
+| `BSF_CODING_TEMPLATE_DIR` | Local factory source directory to offer as **Coding workflow** in the factory creator | Unset |
 | `BSF_GITHUB` | Fallback JSON map of registered project IDs to GitHub repositories and base branches | `{}` |
 | `BSF_GITHUB_TOKEN` | Fallback GitHub token for publishing draft pull requests | Unset |
 
@@ -280,7 +281,7 @@ x-blackarc:
 
 ## Schedule or trigger work
 
-In an editable factory, open **Factory → Automations → New schedule**. Choose a workflow, feed, or allowed polling tool, set its cron expression and time zone, select a workflow or worker, and save. Edit saved rules in **Blueprint & files**. Use **Run now** to dispatch an enabled rule or poll its source on demand.
+In an editable factory, open **Factory → Automations → New schedule**. Choose a workflow, feed, or allowed polling tool, choose a frequency and time zone, select a workflow or worker, and save. Select days with the checkboxes or use **Custom cron** for an advanced expression. **Edit timing** changes the schedule while preserving its action and instructions. Use **Run now** to dispatch an enabled rule or poll its source on demand. The schedule is saved as Markdown frontmatter under **Blueprint & files**.
 
 Add a Markdown source file at `automations/<id>/automation.md`. The YAML frontmatter includes the OFS schedule and ProcessRig dispatch settings. The Markdown body supplies the request. The following example targets Folio at 9 a.m. Chicago time on weekdays.
 
@@ -342,6 +343,8 @@ A hook can run once along any parent-to-child chain, with up to four nested leve
 Before-model and before-tool lifecycle events dispatch background runs. Use OFS pre-tool permission hooks to deny a worker tool call. [OFS permission hook configuration](open-factory-spec.md#enforce-a-hook-before-tool-use)
 
 ### Configure event sources
+
+To connect Jira through the app, open **Settings → Jira**, enter the Jira Cloud site, account email, API token, and issue filter, then select **Test and save**. The test runs the read-only search and shows how many issues matched. In **Factory → Automations**, choose **Poll feed · jira-factory** to use the connection. Each imported run links back to its Jira issue. The encrypted settings hold credentials separately from the factory source.
 
 Register feeds on the control plane with `BSF_EVENT_SOURCES`. Both source types require HTTPS or loopback HTTP. `tokenEnv` refers to the name of a server credential variable. A generic `json` source reads an array using HTTP GET. The default fields are `id`, `title`, and `prompt`. Use `itemsPath`, `idPath`, `titlePath`, `promptPath`, and `contextPath` to select fields by dotted paths.
 

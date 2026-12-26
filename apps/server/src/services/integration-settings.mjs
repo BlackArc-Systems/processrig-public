@@ -2,6 +2,27 @@ import { basename } from 'node:path'
 import { openCredentialFile, validKey } from './credential-file.mjs'
 import { ProviderCredentialError } from './provider-credentials.mjs'
 import { normalizeGitHubDestinations, validGitHubToken } from '../../../../packages/github-delivery/src/index.mjs'
+import { pollEventSource, readEventSourceConfig } from '../../../../packages/event-sources/src/index.mjs'
+
+const jiraId = 'jira-factory'
+
+function jiraProfiles({ site, jql, email, token }) {
+  let url
+  try { url = new URL(site) } catch {}
+  if (!url || url.protocol !== 'https:' || !/^[a-z0-9-]+\.atlassian\.net$/i.test(url.hostname) ||
+      url.origin !== site || !/^[^\s:@]+@[^\s:@]+$/.test(email ?? '') || !validKey(token) ||
+      [site, jql, email].some((value) => typeof value !== 'string' || value.includes(token))) {
+    throw new ProviderCredentialError(400, 'Provide a Jira Cloud site, account email, API token, and JQL filter')
+  }
+  try {
+    return readEventSourceConfig({
+      BSF_EVENT_SOURCES: JSON.stringify({ [jiraId]: { type: 'jira', url: site, jql, emailEnv: 'EMAIL', tokenEnv: 'TOKEN' } }),
+      EMAIL: email, TOKEN: token,
+    })
+  } catch {
+    throw new ProviderCredentialError(400, 'Enter a valid Jira Cloud connection and a nonempty JQL query')
+  }
+}
 
 function isObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -19,6 +40,7 @@ export async function openIntegrationSettings(config) {
   const file = await openCredentialFile(config.dataDir, 'integration-credentials.json', 'BlackArc integration credentials v1')
   const envComposio = config.composio
   const envGitHub = config.githubDefaults ?? config.github
+  const envSources = new Map(config.eventSources)
   let saved = file.value ?? {}
   if (!isObject(saved) || (saved.composio !== undefined && !validKey(saved.composio)) ||
       (saved.githubToken !== undefined && !validGitHubToken(saved.githubToken)) ||
@@ -37,6 +59,7 @@ export async function openIntegrationSettings(config) {
     const destinations = githubDestinations(saved)
     const token = saved.githubToken ?? envGitHub?.token
     config.github = token && destinations.size ? { token, destinations } : null
+    config.eventSources = new Map([...envSources, ...(saved.jira ? jiraProfiles(saved.jira) : [])])
   }
 
   function list() {
@@ -52,6 +75,10 @@ export async function openIntegrationSettings(config) {
         destinations: [...githubDestinations(saved)].map(([projectId, mapping]) => ({ projectId, ...mapping })),
         projects: Object.entries(config.projects).map(([id, path]) => ({ id, name: basename(path) || id })),
       },
+      jira: {
+        id: jiraId, configured: Boolean(config.eventSources.get(jiraId)?.type === 'jira'), managed: Boolean(saved.jira),
+        ...(saved.jira && { site: saved.jira.site, jql: saved.jira.jql, matched: saved.jira.matched }),
+      },
     }
   }
 
@@ -59,7 +86,7 @@ export async function openIntegrationSettings(config) {
   function update(operation) {
     const task = pending.then(async () => {
       const next = { ...saved }
-      operation(next)
+      await operation(next)
       const secrets = [next.composio, envComposio?.apiKey, next.githubToken, envGitHub?.token].filter(Boolean)
       for (const [id, { repo, base }] of githubDestinations(next)) {
         if (secrets.some((secret) => [id, repo, base].some((value) => value.includes(secret)))) {
@@ -80,13 +107,26 @@ export async function openIntegrationSettings(config) {
   }
 
   function put(kind, body) {
-    return update((next) => {
+    return update(async (next) => {
       if (!isObject(body)) throw new ProviderCredentialError(400, 'Provide integration settings')
       if (kind === 'composio') {
         if (Object.keys(body).length !== 1 || !validKey(body.apiKey) || !Object.hasOwn(body, 'apiKey')) {
           throw new ProviderCredentialError(400, 'Enter a valid Composio API key')
         }
         next.composio = body.apiKey
+      } else if (kind === 'jira') {
+        const site = typeof body.site === 'string' ? body.site.trim().replace(/\/$/, '') : ''
+        const jql = typeof body.jql === 'string' ? body.jql.trim() : ''
+        const email = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : next.jira?.email
+        const token = typeof body.token === 'string' && body.token.trim() ? body.token.trim() : next.jira?.token
+        const connection = { site, jql, email, token }
+        const profiles = jiraProfiles(connection)
+        try {
+          const events = await pollEventSource(profiles, jiraId, AbortSignal.timeout(12_000))
+          next.jira = { ...connection, matched: events.length }
+        } catch {
+          throw new ProviderCredentialError(422, 'Jira search failed. Check the site, token permissions, and JQL filter.')
+        }
       } else if (kind === 'github') {
         const fields = Object.keys(body)
         if (!fields.length || fields.some((field) => !['token', 'destinations'].includes(field))) {
@@ -108,6 +148,7 @@ export async function openIntegrationSettings(config) {
   function remove(kind) {
     return update((next) => {
       if (kind === 'composio') delete next.composio
+      else if (kind === 'jira') delete next.jira
       else if (kind === 'github') {
         delete next.githubToken
         delete next.githubDestinations
