@@ -1,5 +1,14 @@
 # ProcessRig release notes
 
+## 0.2.0 preview
+
+- **Needs input.** Model-backed workers can pause a thread for an operator answer or text attachment. Pending requests survive a restart and free the worker slot while waiting.
+- **Stage recovery.** An operator can retry a failed stage from its workspace checkpoint in the same thread, with earlier approvals intact. The failed attempt’s trace and patch remain available for inspection.
+- **Review and handoffs.** Draft revisions can be edited or returned for changes at approval gates. Required lifecycle hooks can pause a parent run until a linked child completes.
+- **Starter workers.** The bundled workflow uses Plumb for design, Rivet for implementation, and Folio for handoff.
+
+[Worker input and stage recovery](operations.md#respond-to-a-worker-or-retry-a-stage) · [Upgrade an existing checkout](#upgrade-an-existing-checkout)
+
 ## 0.1.0 preview
 
 ProcessRig by BlackArc combines a self-hosted factory runtime, a versioned operator workspace, and optional integrations. The application ships as source in this repository.

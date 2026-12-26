@@ -14,7 +14,7 @@ import "@fontsource/ibm-plex-mono/latin-400.css";
 import "./style.css";
 import BlueprintView from "./BlueprintView";
 import ArtifactReview, { DeliverablePreview } from "./ArtifactReview";
-import { request, threadPath, patchUrl } from "./client";
+import { request, threadPath, patchUrl, failedPatchUrl } from "./client";
 
 const pages = [
   ["inbox", "Overview", LayoutDashboard], ["threads", "Threads", Layers3],
@@ -34,7 +34,7 @@ const RunnerResources = React.lazy(() => import("./OperationsResource").then(mod
 const WebhookResources = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.WebhookResources })));
 const GovernancePolicy = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.GovernancePolicy })));
 const GovernanceAudit = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.GovernanceAudit })));
-const labels = { waiting: "Needs approval", "hook-wait": "Waiting for hook", running: "Running", queued: "Queued", completed: "Completed",
+const labels = { waiting: "Needs approval", "needs-input": "Needs input", "hook-wait": "Waiting for hook", running: "Running", queued: "Queued", completed: "Completed",
   rejected: "Rejected", failed: "Failed", canceled: "Canceled" };
 const roles = {
   plumb: { icon: Compass, title: "Design & strategy" },
@@ -48,7 +48,7 @@ const threadsHref = (filter) => "#/threads?view=" + encodeURIComponent(filter);
 const chatHref = (worker) => "#/chat?view=" + encodeURIComponent(worker);
 const date = (value) => new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const running = (thread) => ["running", "queued", "hook-wait"].includes(thread.status);
-const attention = (thread) => ["waiting", "failed"].includes(thread.status);
+const attention = (thread) => ["waiting", "needs-input", "failed"].includes(thread.status);
 const deliverableUrl = (id, path) => "/api/v1" + threadPath(id) + "/file?path=" + encodeURIComponent(path);
 const deliverableName = (path) => path.replace(/^deliverables\//, "");
 
@@ -523,6 +523,49 @@ function ReviewFeedback({ thread }) {
   </div>;
 }
 
+function InputRequest({ input, worker, busy, respond }) {
+  const [response, setResponse] = useState("");
+  const [files, setFiles] = useState([]);
+  const [fileError, setFileError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting || busy || (!response.trim() && !files.length)) return;
+    setSubmitting(true);
+    setFileError("");
+    try {
+      const attachments = await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
+      await respond({ id: input.id, response: response.trim(), attachments });
+    } catch {
+      setFileError("One of the selected files could not be read.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+  function choose(event) {
+    const selected = [...event.target.files];
+    if (selected.length > 6 || selected.reduce((total, file) => total + file.size, 0) > 48 * 1024 ||
+      new Set(selected.map(({ name }) => name)).size !== selected.length ||
+      selected.some(({ name }) => !/\.(csv|tsv|txt|md|json|ya?ml)$/i.test(name))) {
+      setFiles([]);
+      event.target.value = "";
+      setFileError("Attach up to six uniquely named text, CSV, JSON or YAML files totaling 48 KiB.");
+      return;
+    }
+    setFileError("");
+    setFiles(selected);
+  }
+  return <form className="gate-box input-request" onSubmit={submit}>
+    <span className="eyebrow"><MessageSquare size={14}/> {worker} needs input</span>
+    <h2>{input.question}</h2>
+    <p>{input.reason}</p>
+    <label>Response<textarea value={response} onChange={(event) => setResponse(event.target.value)} maxLength={4000} rows={3}/></label>
+    <label>Attach files<input type="file" multiple accept=".csv,.tsv,.txt,.md,.json,.yaml,.yml" onChange={choose} disabled={busy || submitting}/></label>
+    {fileError && <p className="error" role="alert">{fileError}</p>}
+    <div className="gate-actions"><button className="primary" disabled={busy || submitting || (!response.trim() && !files.length)}>Send and resume</button></div>
+  </form>;
+}
+
 function ThreadDetail({ thread, factory, busy, act, open }) {
   const [tab, setTab] = useState("Conversation");
   const [inspect, setInspect] = useState(!thread.conversational);
@@ -559,7 +602,8 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
     <div className="page-heading"><div><div className="detail-meta"><Status status={thread.status}/><span>{blueprint?.name}</span></div><h1>{thread.title}</h1></div>
       <div className="detail-actions">
         {thread.gate && <button className="primary review-jump" onClick={() => { setTab("Conversation"); setJump(true); }}><Diamond size={15}/> Review</button>}
-        {(running(thread) || thread.gate) && <button className="secondary" disabled={busy} onClick={() => open("cancel")}>Cancel</button>}
+        {thread.retryStageId && <button className="primary" disabled={busy} onClick={() => open("retry-stage", thread.retryStageId)}>Retry stage</button>}
+        {(running(thread) || thread.gate || thread.inputRequest) && <button className="secondary" disabled={busy} onClick={() => open("cancel")}>Cancel</button>}
         <button className="secondary" aria-pressed={inspect} aria-label="Toggle run inspector" onClick={() => setInspect(!inspect)}><Columns2 size={17}/></button></div>
     </div>
     <div className={"detail-grid " + (inspect ? "" : "wide")}>
@@ -587,6 +631,17 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
           {running(thread) && !thread.hookWait && <div className="working" role="status"><span className="live-dot"/>{thread.status === "queued" ? "Queued for a worker" : stage ? workerName(stage.worker) + " is working…" : "Exporting patch…"}</div>}
           <ReviewFeedback thread={thread}/>
           {thread.status === "failed" && <div className="error" role="alert"><CircleAlert size={17}/>{thread.events.at(-1)?.message}</div>}
+          {thread.inputRequest && <InputRequest key={thread.inputRequest.id} input={thread.inputRequest}
+            worker={workerName(thread.inputRequest.worker)} busy={busy} respond={(body) => act(path + "/input", body)}/>}
+          {thread.failedAttempts?.some(({ hasWorkspace }) => hasWorkspace) && <details className="failed-attempts">
+            <summary>Failed attempt patches</summary>
+            {thread.failedAttempts.filter(({ hasWorkspace }) => hasWorkspace).map((attempt, index) => <div key={attempt.id}>
+              <a href={failedPatchUrl(thread.id, attempt.id)} download>Attempt {index + 1} · {blueprint?.stages.find(({ id }) => id === attempt.stageId)?.name ?? attempt.stageId}</a>
+              {attempt.branches?.map(({ stageId }) => <a key={stageId} href={failedPatchUrl(thread.id, attempt.id, stageId)} download>
+                {blueprint?.stages.find(({ id }) => id === stageId)?.name ?? stageId} branch patch
+              </a>)}
+            </div>)}
+          </details>}
           {thread.gate && <section className="gate-box" ref={gate} tabIndex={-1} aria-label="Approval required">
             <span className="eyebrow"><Diamond size={14}/> APPROVAL REQUIRED</span><h2>{thread.gate.prompt}</h2>
             <div className="ar-draft-action">
@@ -834,7 +889,7 @@ function App() {
           <Overview key={factory.id} factory={factory} threads={runs} create={create} busy={busy}/>}
       </main>
     </div>
-    {modal && factory && <Dialog key={modal.type + (modal.asset || "")} kind={modal.type} title={{ new: isNewChat ? "New conversation" : "New thread", search: "Quick search", spec: "OpenSpec change", patch: "Git patch", review: "Draft review", deliverable: "Deliverable preview", cancel: "Cancel thread", delivery: "Publish draft pull request" }[modal.type]} onClose={closeDialog}>
+    {modal && factory && <Dialog key={modal.type + (modal.asset || "")} kind={modal.type} title={{ new: isNewChat ? "New conversation" : "New thread", search: "Quick search", spec: "OpenSpec change", patch: "Git patch", review: "Draft review", deliverable: "Deliverable preview", cancel: "Cancel thread", delivery: "Publish draft pull request", "retry-stage": "Retry stage" }[modal.type]} onClose={closeDialog}>
       {modal.type === "new" && (composerBlueprints.length ?
         <Composer factory={factory} blueprints={composerBlueprints} initial={{ blueprintId: modal.blueprintId, prompt: modal.prompt, focus: true }} create={create} busy={busy}/> :
         <p>Add a workflow in <a href="#/factory">Factory Studio</a> to start a run.</p>)}
@@ -846,6 +901,8 @@ function App() {
       {modal.type === "deliverable" && thread && <DeliverablePreview endpoint={deliverableUrl(thread.id, modal.asset)} path={deliverableName(modal.asset)}
         renderMarkdown={(text) => <RichText>{text}</RichText>}/>}
       {modal.type === "cancel" && <><p>Stop this run? Its conversation and activity will remain available.</p><button className="danger" disabled={busy} onClick={() => act(path + "/cancel", {})}>Cancel thread</button></>}
+      {modal.type === "retry-stage" && <><p>Restart the stage from its workspace checkpoint. The failed attempt stays available. Check any external actions that already ran before retrying.</p>
+        <button className="primary" disabled={busy} onClick={() => act(path + "/retry-stage", { attemptId: modal.asset })}>Retry stage</button></>}
       {modal.type === "delivery" && <><p>Publish the completed patch as a draft pull request to <strong>{thread.artifact.delivery.repo}</strong>.</p>
         {thread.artifact.delivery.error && <p className="error">{thread.artifact.delivery.error}</p>}
         <button className="primary" disabled={busy} onClick={() => act(path + "/delivery", {})}><GitBranch size={16}/> Publish draft</button></>}

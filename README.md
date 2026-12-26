@@ -129,9 +129,11 @@ A **factory** is the setup for a team. A **thread** is one work order that moves
 
 ### Thread states
 
-![Thread states, including approval and required review holds, completion, failure, rejection, and cancellation](docs/assets/thread-states.svg)
+![Thread states, including operator input, approval, required reviews, and retry from a failed stage](docs/assets/thread-states.svg)
 
 Stages run one after another or in parallel branches, each in its own copy of the workspace. A thread can be canceled while it is queued, running, or waiting.
+
+When a worker needs information or a file, reply in the same thread to resume it. After a stage failure, inspect the failed attempt’s patch and retry from the stage checkpoint. [Worker input and stage recovery](docs/operations.md#respond-to-a-worker-or-retry-a-stage)
 
 ### Repository layout
 

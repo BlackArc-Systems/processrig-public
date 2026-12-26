@@ -7,14 +7,15 @@ import { repositoryPlan } from '../../../../packages/factory-policy/src/reposito
 import { loadHookPolicies } from '../../../../packages/factory-policy/src/hooks.mjs'
 import { deliverPullRequest } from '../../../../packages/github-delivery/src/index.mjs'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { applyGateDecision, applyParallelResult, applyWorkerResult, initialState, settleState } from '../../../../packages/engine/src/index.mjs'
 import { changeDirectory, demoSpec, readSpec } from '../../../../packages/engine/src/openspec.mjs'
-import { judgeWorkflow, runWorker } from '../../../../packages/harness-api/src/index.mjs'
-import { attachmentPath, exportPatch, listDeliverables, prepareAttachedWorkspace, prepareWorkspace, readTrackedFile, useWorkspaceTool, workspacePath } from '../../../../packages/sandbox/src/index.mjs'
+import { judgeWorkflow, runWorker, WorkerInputRequired } from '../../../../packages/harness-api/src/index.mjs'
+import { attachmentPath, exportPatch, inspectWorkspacePatch, listDeliverables, prepareAttachedWorkspace, prepareWorkspace, readTrackedFile, useWorkspaceTool, workspacePath } from '../../../../packages/sandbox/src/index.mjs'
 import { appendArtifactRevision, collectReviewFiles, createArtifactReview, readArtifactReview, summarizeArtifactReview } from './artifact-review.mjs'
+import { checkpointWorkspace, exists, restoreWorkspace } from './stage-workspace.mjs'
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -29,6 +30,25 @@ function inputText(value, name, max, optional = false) {
     throw new HttpError(400, `${name} must contain 1 to ${max} characters`)
   }
   return value.trim()
+}
+
+const stageInputLimit = 6
+
+function inputAttachments(attachments = []) {
+  const names = new Set()
+  let size = 0
+  if (!Array.isArray(attachments) || attachments.length > 6) throw new HttpError(400, 'Attach up to six text data files')
+  for (const file of attachments) {
+    if (!file || typeof file.name !== 'string' || file.name.length > 120 ||
+        !/^[^/\\\x00-\x1f]+\.(csv|tsv|txt|md|json|ya?ml)$/i.test(file.name) ||
+        typeof file.text !== 'string' || names.has(file.name)) {
+      throw new HttpError(400, 'Use uniquely named CSV, TSV, TXT, Markdown, JSON or YAML files')
+    }
+    names.add(file.name)
+    size += Buffer.byteLength(file.text)
+  }
+  if (size > 48 * 1024) throw new HttpError(413, 'Attachments exceed the 48 KiB total limit')
+  return attachments.map(({ name, text }) => ({ name, text }))
 }
 
 function gateKey(state) {
@@ -46,7 +66,8 @@ function reviewAccess(thread, review) {
 
 function publicThread(thread, detail = false) {
   const { state, definition, specDocuments, modelSelection, automationKey, eventContext,
-    artifactReviews, reviewRequest, reviewToApply, hookHold, hookLineage, hookRootId, hookResults, attachments = [], ...result } = thread
+    artifactReviews, reviewRequest, reviewToApply, hookHold, hookLineage, hookRootId, hookResults,
+    stageAttempt, stageInputs, restoreAttempt, failedAttempts, attachments = [], ...result } = thread
   const blueprint = definition.blueprints.find((item) => item.id === thread.blueprintId)
   result.conversational = blueprint?.conversational ?? definition.workers.some((worker) => worker.id === thread.blueprintId)
   if (hookHold) {
@@ -55,6 +76,7 @@ function publicThread(thread, detail = false) {
     result.hookWait = { pending: hookHold.pending.length, children: hookHold.children }
   }
   result.hasSpec = Boolean(specDocuments?.length)
+  result.retryStageId = thread.status === 'failed' && !thread.benchmark ? stageAttempt?.id : undefined
   if (!detail) return result
   const review = activeReview(thread) ?? artifactReviews?.at(-1)
   return {
@@ -66,6 +88,7 @@ function publicThread(thread, detail = false) {
     blueprint,
     models: Object.fromEntries(Object.entries(modelSelection ?? {}).map(([worker, { provider, model }]) => [worker, { provider, model }])),
     attachments: attachments.map(({ name, text }) => ({ name, size: Buffer.byteLength(text) })),
+    failedAttempts: failedAttempts ?? [],
     outputs: state.history.map(({ stageId, worker, output, decisions }) => ({ stageId, worker, text: output, decisions })),
   }
 }
@@ -107,6 +130,15 @@ export function createThreads(config, factories, store) {
       save(thread, 'gate.opened', thread.gate.prompt, { gateId: thread.gate.id, worker })
     }
     if (thread.status === 'completed') save(thread, 'thread.completed', 'Workflow completed')
+  }
+
+  function failStage(thread, event, detail) {
+    const attempt = thread.stageAttempt
+    const failedAttempts = (thread.failedAttempts ?? []).filter(({ id }) => id !== attempt?.id)
+    if (attempt) failedAttempts.push(attempt)
+    const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
+    const worker = blueprint.stages.find(({ id }) => id === thread.stageId)?.worker
+    save({ ...thread, status: 'failed', gate: null, failedAttempts }, event, detail, { stageId: thread.stageId, worker })
   }
 
   function processHooks() {
@@ -171,7 +203,7 @@ export function createThreads(config, factories, store) {
       save(fromState({ ...thread, reviewRequest: null }, thread.state), 'review.failed', 'Revision interrupted. The previous draft is still awaiting approval.')
       continue
     }
-    save({ ...thread, status: 'failed' }, 'thread.interrupted', 'The server stopped during this stage. Start a new thread to retry.')
+    failStage(thread, 'thread.interrupted', 'The server stopped during this stage.')
   }
 
   function fromState(thread, state) {
@@ -226,6 +258,30 @@ export function createThreads(config, factories, store) {
     return join(config.dataDir, 'workspaces', id, 'changes.patch')
   }
 
+  function attemptPath(id, attemptId) {
+    return join(config.dataDir, 'workspaces', id, 'attempt-' + attemptId)
+  }
+
+  async function beginAttempt(thread, state, repo, signal) {
+    if (thread.stageAttempt) return thread
+    const running = { ...fromState(thread, state), status: 'running' }
+    if (thread.benchmark) return save(running, 'stage.started', 'Worker started')
+    const attempt = { id: randomUUID(), stageId: state.stageId, hasWorkspace: Boolean(repo) }
+    if (repo) {
+      await checkpointWorkspace(repo, attemptPath(thread.id, attempt.id))
+      if (signal.aborted) await discardCheckpoint(thread, attempt)
+    }
+    signal.throwIfAborted()
+    return save({ ...running, stageAttempt: attempt }, 'stage.checkpointed', 'Stage checkpoint ready')
+  }
+
+  async function discardCheckpoint(thread, attempt, keepEvidence = false) {
+    if (attempt?.hasWorkspace) {
+      const directory = attemptPath(thread.id, attempt.id)
+      await rm(keepEvidence ? join(directory, 'checkpoint') : directory, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
   function admittedWorkers(definition, blueprint) {
     if (definition.governance?.requireSpecApproval && !blueprint.specDriven) {
       throw new HttpError(422, 'Factory governance requires an OpenSpec approval workflow')
@@ -256,6 +312,15 @@ export function createThreads(config, factories, store) {
     const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
     try {
       const workers = admittedWorkers(thread.definition, blueprint)
+      if (thread.restoreAttempt) {
+        const attempt = thread.stageAttempt
+        if (attempt.hasWorkspace) {
+          await restoreWorkspace(workspacePath(config.dataDir, thread.id), attemptPath(thread.id, attempt.id))
+        }
+        signal.throwIfAborted()
+        thread = save({ ...thread, stageAttempt: null, restoreAttempt: false }, 'stage.restored', 'Stage checkpoint restored')
+        await discardCheckpoint(thread, attempt, true)
+      }
       if (thread.reviewToApply && thread.mode === 'model') {
         const review = thread.artifactReviews.find(({ id }) => id === thread.reviewToApply)
         await applyReviewFiles(workspacePath(config.dataDir, thread.id), review.versions.at(-1).files)
@@ -389,6 +454,9 @@ export function createThreads(config, factories, store) {
             },
             repo, attachedRepositories: attached, hooks: await hooksFor(current, runSignal),
             signal: runSignal, preparingSpec, specPath, delegates,
+            canRequestInput: chain.length === 1 && !thread.benchmark && (thread.stageInputs?.length ?? 0) < stageInputLimit,
+            operatorInputs: thread.stageInputs?.filter(({ stageId }) => stageId === stage.id)
+              .map(({ question, reason, response, attachments }) => ({ question, reason, response, attachments })),
             delegate: async (args, childSignal) => {
               if (!delegates.includes(args?.worker)) throw new Error('This worker cannot spawn the requested delegate')
               if (remaining <= 0) throw new Error('The task has reached its delegation limit')
@@ -427,11 +495,22 @@ export function createThreads(config, factories, store) {
       }
       if (ready.status === 'parallel') {
         const stage = blueprint.stages.find(({ id }) => id === ready.stageId)
+        thread = await beginAttempt(thread, ready, repo, signal)
         thread = save({ ...fromState(thread, ready), status: 'running' }, 'parallel.started', 'Parallel scope started')
         const children = blueprint.stages.filter(({ parentId }) => parentId === stage.id)
         const outputs = await runParallel({
           branches: children, repo, signal, directory: join(config.dataDir, 'workspaces', thread.id),
           limit: config.parallelism ?? 3,
+          retainFailedLayer: async (root, layer) => {
+            if (!thread.stageAttempt) return
+            const branches = []
+            for (const [index, child] of layer.entries()) {
+              if (await exists(join(root, String(index), '.git'))) branches.push({ stageId: child.id, index })
+            }
+            if (!branches.length) return
+            await rename(root, join(attemptPath(thread.id, thread.stageAttempt.id), 'branches'))
+            thread = { ...thread, stageAttempt: { ...thread.stageAttempt, branches } }
+          },
           work: async (child, workspace, previous, childSignal) => {
             const output = await runStage(child, workspace, [...ready.history, ...previous], childSignal)
             childSignal.throwIfAborted()
@@ -441,8 +520,9 @@ export function createThreads(config, factories, store) {
         })
         signal.throwIfAborted()
         const state = applyParallelResult(thread.definition, thread.blueprintId, ready, outputs)
-        save(fromState(thread, state), 'parallel.completed', stage.name + ' joined',
+        save(fromState({ ...thread, stageAttempt: null, stageInputs: [] }, state), 'parallel.completed', stage.name + ' joined',
           { stageId: stage.id, worker: stage.worker, branches: outputs.map(({ stageId }) => stageId) })
+        await discardCheckpoint(thread, thread.stageAttempt)
         return
       }
       if (ready.status !== 'ready') {
@@ -454,17 +534,15 @@ export function createThreads(config, factories, store) {
       }
       const stage = blueprint.stages.find(({ id }) => id === ready.stageId)
       const worker = thread.definition.workers.find(({ id }) => id === stage.worker)
-      if (thread.stageId !== stage.id || thread.state.status !== 'ready') {
-        thread = save({ ...fromState(thread, ready), status: 'running' }, 'stage.started', 'Worker started', { worker: worker.id })
-      } else {
-        thread = { ...thread, state: ready }
-      }
+      thread = await beginAttempt(thread, ready, repo, signal)
       const preparingSpec = blueprint.specDriven && stage.id === blueprint.start && !thread.specDocuments
       const output = await runStage(stage, repo, thread.state.history, signal, preparingSpec)
       signal.throwIfAborted()
       if (preparingSpec) thread = { ...thread, specDocuments: repo ? await readSpec(repo, thread.id) : demoSpec(thread) }
       const state = applyWorkerResult(thread.definition, thread.blueprintId, thread.state, { output })
-      save(fromState(thread, state), 'stage.completed', `${stage.name} completed`, { stageId: stage.id, worker: worker.id })
+      save(fromState({ ...thread, stageAttempt: null, stageInputs: [] }, state), 'stage.completed', `${stage.name} completed`,
+        { stageId: stage.id, worker: worker.id })
+      await discardCheckpoint(thread, thread.stageAttempt)
     } catch (error) {
       if (store.get(thread.id)?.status !== 'running') return
       if (thread.reviewRequest) {
@@ -473,10 +551,16 @@ export function createThreads(config, factories, store) {
           { reviewId: thread.reviewRequest.id, reason: signal.aborted ? 'The service stopped.' : error.message.slice(0, 400) })
         return
       }
-      const detail = signal.aborted ? 'Server stopped during this stage. Start a new thread to retry.'
+      if (error instanceof WorkerInputRequired && !signal.aborted) {
+        const inputRequest = { id: randomUUID(), stageId: error.stageId, worker: error.worker,
+          question: error.question, reason: error.reason }
+        save({ ...thread, status: 'needs-input', inputRequest }, 'input.requested', 'Worker requested operator input', inputRequest)
+        return
+      }
+      const detail = signal.aborted ? 'The server stopped during this stage.'
         : error.name === 'TimeoutError' ? 'The worker reached its time limit.'
           : error.code ? `Stage failed (${error.code})` : error.message
-      save({ ...thread, status: 'failed', gate: null }, 'stage.failed', detail, { stageId: thread.stageId, worker: blueprint.stages.find(({ id }) => id === thread.stageId)?.worker })
+      failStage(thread, 'stage.failed', detail)
     }
   }
 
@@ -555,20 +639,7 @@ export function createThreads(config, factories, store) {
       const existing = store.byAutomation(automationKey)
       if (existing) return get(existing.id)
     }
-    const attachments = body.attachments ?? []
-    const names = new Set()
-    let size = 0
-    if (!Array.isArray(attachments) || attachments.length > 6) throw new HttpError(400, 'Attach up to six text data files')
-    for (const file of attachments) {
-      if (!file || typeof file.name !== 'string' || file.name.length > 120 ||
-          !/^[^/\\\x00-\x1f]+\.(csv|tsv|txt|md|json|ya?ml)$/i.test(file.name) ||
-          typeof file.text !== 'string' || names.has(file.name)) {
-        throw new HttpError(400, 'Use uniquely named CSV, TSV, TXT, Markdown, JSON or YAML files')
-      }
-      names.add(file.name)
-      size += Buffer.byteLength(file.text)
-    }
-    if (size > 48 * 1024) throw new HttpError(413, 'Attachments exceed the 48 KiB total limit')
+    const attachments = inputAttachments(body.attachments ?? [])
     const title = inputText(body.title, 'Title', 180)
     const prompt = inputText(body.prompt, 'Request', 12_000)
     const blueprintId = inputText(body.blueprintId ?? definition.blueprints[0]?.id, 'Blueprint', 100)
@@ -711,7 +782,7 @@ export function createThreads(config, factories, store) {
   }
 
   function canCancel(thread) {
-    return ['queued', 'running', 'waiting', 'hook-wait'].includes(thread.status)
+    return ['queued', 'running', 'waiting', 'hook-wait', 'needs-input'].includes(thread.status)
   }
 
   function cancelRequiredChildren(hold) {
@@ -722,7 +793,7 @@ export function createThreads(config, factories, store) {
   }
 
   function cancelRun(thread) {
-    save({ ...thread, status: 'canceled', gate: null, hookHold: null }, 'thread.canceled', 'Thread canceled')
+    save({ ...thread, status: 'canceled', gate: null, hookHold: null, inputRequest: null }, 'thread.canceled', 'Thread canceled')
     active.get(thread.id)?.abort()
     cancelRequiredChildren(thread.hookHold)
   }
@@ -749,6 +820,56 @@ export function createThreads(config, factories, store) {
     return get(id)
   }
 
+  function respondToInput(id, body) {
+    const thread = find(id)
+    const input = thread.inputRequest
+    if (thread.status !== 'needs-input' || !input || input.id !== body.id) {
+      throw new HttpError(409, 'This input request is no longer pending')
+    }
+    const response = inputText(body.response ?? '', 'Response', 4_000, true)
+    const attachments = inputAttachments(body.attachments ?? [])
+    if (!response && !attachments.length) throw new HttpError(400, 'Provide a response or attach a file')
+    const next = { ...thread, status: 'queued', inputRequest: null, restoreAttempt: thread.state.status === 'parallel',
+      stageInputs: [...(thread.stageInputs ?? []), { ...input, response, attachments }] }
+    save(next, 'input.received', 'Operator input received', {
+      inputId: input.id, stageId: input.stageId, response, files: attachments.map(({ name }) => name),
+    })
+    requestPump()
+    return get(id)
+  }
+
+  function retryStage(id, body) {
+    const thread = find(id)
+    if (thread.status !== 'failed' || !thread.stageAttempt || thread.stageAttempt.id !== body.attemptId || thread.benchmark) {
+      throw new HttpError(409, 'This stage attempt is no longer eligible for retry')
+    }
+    save({ ...thread, status: 'queued', restoreAttempt: true }, 'stage.retry_queued', 'Operator queued a stage retry',
+      { attemptId: thread.stageAttempt.id })
+    requestPump()
+    return get(id)
+  }
+
+  async function failedPatch(id, attemptId, branch) {
+    const thread = find(id)
+    const attempt = thread.failedAttempts?.find((candidate) => candidate.id === attemptId)
+    if (!attempt?.hasWorkspace) throw new HttpError(404, 'This attempt has no workspace patch')
+    const directory = attemptPath(id, attempt.id)
+    let repo = join(directory, 'partial')
+    if (branch) {
+      const selected = attempt.branches?.find(({ stageId }) => stageId === branch)
+      if (!selected) throw new HttpError(404, 'This branch has no workspace patch')
+      repo = join(directory, 'branches', String(selected.index))
+    } else if (!await exists(repo)) {
+      if (thread.status !== 'failed' || thread.stageAttempt?.id !== attempt.id) {
+        throw new HttpError(409, 'The workspace is being restored. Try the download again shortly.')
+      }
+      repo = workspacePath(config.dataDir, id)
+    }
+    return inspectWorkspacePatch(repo, AbortSignal.timeout(45_000)).catch(() => {
+      throw new HttpError(422, 'The attempt patch is unavailable or exceeds the patch size limit')
+    })
+  }
+
   function spec(id) {
     const thread = find(id)
     if (!thread.specDocuments) throw new HttpError(404, 'This thread has no OpenSpec package')
@@ -773,6 +894,7 @@ export function createThreads(config, factories, store) {
   requestPump()
   return {
     changes, create, createBenchmark, gate, cancel, get, message, patch, spec, retryDelivery, deliverable,
+    respondToInput, retryStage, failedPatch,
     getReview, editReview, requestReviewChanges,
     evaluationDefinition: (id) => find(id).definition,
     list: (factoryId) => store.list(factoryId).map((thread) => publicThread(thread)),

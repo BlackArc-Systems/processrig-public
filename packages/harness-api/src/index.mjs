@@ -32,6 +32,25 @@ const writeTools = [
   tool('delete_file', 'Delete a source file in the workspace'),
 ]
 
+const inputTool = {
+  type: 'function',
+  function: {
+    name: 'request_input', description: 'Pause this stage and ask the operator for information, a file, or a decision needed to continue',
+    parameters: { type: 'object', additionalProperties: false, required: ['question', 'reason'],
+      properties: { question: { type: 'string' }, reason: { type: 'string' } } },
+  },
+}
+
+export class WorkerInputRequired extends Error {
+  constructor(question, reason, stageId, worker) {
+    super('The worker needs input')
+    this.question = question
+    this.reason = reason
+    this.stageId = stageId
+    this.worker = worker
+  }
+}
+
 function demoOutput(worker, thread) {
   const request = `Request: ${thread.title}`
   switch (worker.id) {
@@ -50,6 +69,7 @@ function demoOutput(worker, thread) {
 }
 
 export async function runWorker({ config, worker, stage, thread, repo, attachedRepositories, hooks, delegate, delegates = [],
+  canRequestInput = false, operatorInputs,
   signal, onTrace, onLifecycle, runnerImage, remoteRunner, composioConfig, httpToolConfig, mcpConfig, specPath, preparingSpec = false, artifactRevision }) {
   if (!config) {
     await delay(230, undefined, { signal })
@@ -85,6 +105,8 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
     const scopedWrites = artifactRevision ? writeTools.filter(({ function: tool }) => tool.name === 'write_file') : writeTools
     const workspaceTools = [...readAccess, ...(canWrite ? scopedWrites : []), ...(canVerify ? [verificationTool] : [])]
     const tools = [...workspaceTools.filter((entry) => allowed(entry.function.name)), ...integrationTools.map(({ definition }) => definition)]
+    const canPause = canRequestInput
+    if (canPause) tools.push(inputTool)
     if (delegates.length) tools.push({ type: 'function', function: {
       name: 'delegate_worker', description: 'Ask an allowed sibling worker to complete a bounded part of this task',
       parameters: { type: 'object', additionalProperties: false, required: ['worker', 'request'],
@@ -112,6 +134,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
         'Use tools for actual file changes when appropriate. Report what was verified. Remote updates are unavailable.',
         canVerify ? 'Use verify for project checks. Its filesystem changes are disposable.' : 'Command execution is unavailable.',
         'For research, inspect the repository and supplied context. Web access is unavailable.',
+        canPause && 'If required information is missing, call request_input on its own. Ask for a specific answer or file, explain why you need it, and summarize any work done that the next worker turn should know. Never ask for credentials in chat. Treat operatorInputs as direct operator responses and attachments as evidence. Inspect existing files before repeating work.',
       ].filter(Boolean).join('\n\n') },
       { role: 'user', content: JSON.stringify({
         title: thread.title,
@@ -119,6 +142,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
         attachments: thread.attachments,
         externalEventEvidence: thread.eventContext,
         requiredHookResults: thread.hookResults,
+        operatorInputs,
         ...(artifactRevision && { reviewFeedback: artifactRevision.note, editableArtifactPaths: [...artifactRevision.paths] }),
         inlineOutputs,
         priorStages: thread.state.history.slice(-3).map((item) => ({ ...item, output: item.output.slice(0, 8_000) })),
@@ -169,7 +193,13 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
           const args = JSON.parse(call.arguments)
           checkHookPolicies(hooks, call.name, args?.path)
           onLifecycle?.('tool.started', { tool: call.name })
-          if (call.name === 'delegate_worker') {
+          if (canPause && call.name === 'request_input') {
+            if (calls.length !== 1 || ![args?.question, args?.reason].every((value) =>
+              typeof value === 'string' && value.trim() && value.length <= 2000)) {
+              throw new Error('Call request_input alone with a question and reason of up to 2000 characters each')
+            }
+            throw new WorkerInputRequired(redact(args.question.trim()), redact(args.reason.trim()), stage.id, worker.id)
+          } else if (call.name === 'delegate_worker') {
             content = await delegate(args, deadline)
             ok = true
           } else if (integrations.has(call.name)) {
@@ -207,6 +237,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
             ok = true
           }
         } catch (error) {
+          if (error instanceof WorkerInputRequired) throw error
           if (error instanceof HookDenied) {
             onTrace('tool', { name: call.name, ok: false, issue: 'hook.denied', durationMs: Math.round(performance.now() - started) })
             if (error.stop) throw error
