@@ -48,8 +48,8 @@ You can use one worker for every stage, or add specialists of your own. A bluepr
 Install Node.js 22.13 or later, npm, and Git. Then run:
 
 ```sh
-git clone https://github.com/BlackArc-Systems/processrig.git
-cd processrig
+git clone https://github.com/BlackArc-Systems/process-rig.git
+cd process-rig
 npm ci
 npm run build
 npm start
