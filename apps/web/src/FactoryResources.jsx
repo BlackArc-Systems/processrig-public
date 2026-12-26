@@ -3,8 +3,8 @@ import AutomationStudio from "./AutomationStudio";
 import ComposioBindings from "./ComposioBindings";
 import McpConnections from "./McpConnections";
 
-export default function FactoryResources({ factory, view, onRun, onChanged }) {
-  if (view === "automation") return <AutomationStudio factory={factory} onRun={onRun} onChanged={onChanged}/>;
+export default function FactoryResources({ factory, view, hook, onRun, onChanged }) {
+  if (view === "automation") return <AutomationStudio key={hook ? JSON.stringify(hook) : factory.id} hook={hook} factory={factory} onRun={onRun} onChanged={onChanged}/>;
   return <div className="factory-grid integrations">
     <McpConnections factory={factory} onChanged={onChanged}/>
     <ComposioBindings factory={factory} onChanged={onChanged}/>

@@ -11,7 +11,7 @@ Open Factory Spec defines the workers, stage transitions and human gates. OpenSp
 ## Decisions
 
 1. **Reuse the durable runtime.** Keep SQLite as the source of truth for threads and transitions. Use server-sent events to refresh the operator's current view when state changes.
-2. **Use the factory definition for orchestration.** Astra prepares the change artifacts, the operator approves or rejects them, Sol implements the approved work, and Luna records the handoff. Standalone worker conversations support direct follow-up.
+2. **Use the factory definition for orchestration.** Plumb prepares the change artifacts, the operator approves or rejects them, Rivet implements the approved work, and Folio records the handoff. Standalone worker conversations support direct follow-up.
 3. **Keep review inside the workspace.** Use custom React surfaces for the conversation, stage activity, specification and Git patch. This directly uses the factory's persisted thread and gate state. CopilotKit is an integration option for an AG-UI client when interoperability becomes a requirement.
 4. **Keep source changes reviewable.** Execute edits in a per-thread clone and use Git's patch format to transfer the result. Where configured, run verification in a Docker container with network access disabled and expose execution evidence in the activity view.
 

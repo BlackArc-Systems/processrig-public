@@ -35,20 +35,20 @@ test('OFS factory applies scoped skills, runner admission, approval governance, 
   const { data: source } = await api(target)
   const files = { ...source.files }
   files['skills/shared/SKILL.md'] = '---\nname: handoff\n---\nShared instructions.'
-  files['workers/luna/tools/read_file.md'] = 'Read the evidence files before proposing a conclusion.'
+  files['workers/folio/tools/read_file.md'] = 'Read the evidence files before proposing a conclusion.'
   files['webhooks/fixture.yaml'] = [
     'authMode: signature', 'signatureScheme: github', 'secretName: INTAKE', 'x-blackarc:', '  contextPath: issue.title',
   ].join('\n')
   files['automations/fixture/automation.md'] = [
-    '---', 'worker: luna', 'triggers:', '  - provider: webhook', '    event: received', '    filter:',
+    '---', 'worker: folio', 'triggers:', '  - provider: webhook', '    event: received', '    filter:',
     '      source: fixture', '      action: opened', '---', 'Summarize the approved intake.',
   ].join('\n')
   let saved = await api(target, { files, revision: source.revision }, 'PUT')
   assert.equal(saved.status, 200, saved.data.error)
   const { data: summary } = await api('/factory?factory=quality')
-  const luna = summary.workers.find(({ id }) => id === 'luna')
-  assert.deepEqual(luna.skills.map(({ path }) => path), ['workers/luna/skills/handoff/SKILL.md'])
-  assert.deepEqual(luna.tools, ['read_file'])
+  const folio = summary.workers.find(({ id }) => id === 'folio')
+  assert.deepEqual(folio.skills.map(({ path }) => path), ['workers/folio/skills/handoff/SKILL.md'])
+  assert.deepEqual(folio.tools, ['read_file'])
   assert.equal(summary.runners.find(({ id }) => id === 'node-linux').available, false)
   assert.ok(summary.blueprints[0].stages.some(({ promptFile }) => promptFile === 'stages/research.md'))
   assert.equal(summary.webhooks.find(({ id }) => id === 'fixture').configured, true)
@@ -79,11 +79,11 @@ test('OFS factory applies scoped skills, runner admission, approval governance, 
   files['factory.yaml'] = files['factory.yaml'].replace('  specDriven: true', '  specDriven: true\n  governance:\n    requireSpecApproval: true')
   saved = await api(target, { files, revision: saved.data.revision }, 'PUT')
   assert.equal(saved.status, 200, saved.data.error)
-  const blocked = await api('/threads?factory=quality', { blueprintId: 'luna', title: 'Standalone', prompt: 'Test.' })
+  const blocked = await api('/threads?factory=quality', { blueprintId: 'folio', title: 'Standalone', prompt: 'Test.' })
   assert.equal(blocked.status, 422)
   assert.match(blocked.data.error, /OpenSpec approval/)
 
-  files['workers/sol/worker.md'] = files['workers/sol/worker.md'].replace(/^---\n/, '---\nrunner: node-linux\n')
+  files['workers/rivet/worker.md'] = files['workers/rivet/worker.md'].replace(/^---\n/, '---\nrunner: node-linux\n')
   saved = await api(target, { files, revision: saved.data.revision }, 'PUT')
   assert.equal(saved.status, 200, saved.data.error)
   const noRunner = await api('/threads?factory=quality', { title: 'Runner approval', prompt: 'Test.' })

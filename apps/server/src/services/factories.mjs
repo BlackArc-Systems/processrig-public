@@ -67,11 +67,11 @@ function starter(template, name, base) {
     Object.assign(stages.document, { displayName: 'Prepare the handoff', prompt: 'Write the final handoff based on work and evidence.' })
     if (template === 'engineering') {
       stages.implement = {
-        displayName: 'Engineering scope', worker: 'sol', start: { to: 'develop' }, to: 'document',
+        displayName: 'Engineering scope', worker: 'rivet', start: { to: 'develop' }, to: 'document',
         stages: {
           develop: { ...stages.implement, displayName: 'Develop the design', to: 'assess' },
           assess: {
-            displayName: 'Assess the design', worker: 'sol',
+            displayName: 'Assess the design', worker: 'rivet',
             prompt: 'Check the design against the brief. Identify blocking issues and explicitly state whether the design is ready.',
             outputs: 'Verification evidence and a readiness decision.',
             to: [
@@ -97,8 +97,8 @@ function starter(template, name, base) {
       : 'Brainstorm, compare approaches, and specify acceptance criteria. Record alternatives and open decisions.'
     yaml.blueprint.stages = vModel ? {
       research: entry,
-      'system-design': stage('System and component design', 'astra', 'Map approved requirements to components, interfaces, and verification checks.', 'implement'),
-      implement: stage('Implementation', 'sol', 'Build the approved design and record changes and test evidence.', 'verification'),
+      'system-design': stage('System and component design', 'plumb', 'Map approved requirements to components, interfaces, and verification checks.', 'implement'),
+      implement: stage('Implementation', 'rivet', 'Build the approved design and record changes and test evidence.', 'verification'),
       verification: {
         displayName: 'Parallel verification', worker: 'reviewer', start: { to: 'component-checks' }, to: 'validate',
         'x-blackarc': { parallel: true }, stages: {
@@ -108,20 +108,20 @@ function starter(template, name, base) {
       },
       validate: { ...stage('Acceptance validation', 'reviewer', 'Trace requirements to verification evidence. Flag gaps requiring human review.', 'handoff'),
         gates: approval('Does the evidence satisfy the acceptance criteria?', 'Accept the result or reject it with reasons.') },
-      handoff: stage('Handoff', 'luna', 'Write the requirements-to-evidence handoff under deliverables/.', 'end'),
+      handoff: stage('Handoff', 'folio', 'Write the requirements-to-evidence handoff under deliverables/.', 'end'),
     } : {
       research: entry,
-      deepen: stage('Deepen the plan', 'astra', 'Inspect dependencies, edge cases, and affected interfaces. Keep the approved scope as the source of truth.', 'implement'),
-      implement: stage('Implement and verify', 'sol', 'Implement the approved change and record checks and results.', 'review'),
+      deepen: stage('Deepen the plan', 'plumb', 'Inspect dependencies, edge cases, and affected interfaces. Keep the approved scope as the source of truth.', 'implement'),
+      implement: stage('Implement and verify', 'rivet', 'Implement the approved change and record checks and results.', 'review'),
       review: {
         ...stage('Independent review', 'reviewer', 'Review the result against the approved criteria. Clearly say whether it is ready or requires revision.', [
           { stage: 'handoff', when: 'Evidence supports the approved criteria and no blocking issues remain.' },
           { stage: 'implement', when: 'The reviewer identifies a blocking issue that can be fixed within the approved scope.' },
         ]),
       },
-      handoff: { ...stage('Prepare release handoff', 'luna', 'Write documentation, release notes and any requested version changes.', 'learn'),
+      handoff: { ...stage('Prepare release handoff', 'folio', 'Write documentation, release notes and any requested version changes.', 'learn'),
         gates: approval('Approve the reviewed deliverables for handoff?', 'Approve the deliverables or reject with feedback.') },
-      learn: stage('Record lessons', 'luna', 'Write reusable lessons, remaining risks, and proposed improvements under deliverables/.', 'end'),
+      learn: stage('Record lessons', 'folio', 'Write reusable lessons, remaining risks, and proposed improvements under deliverables/.', 'end'),
     }
     files['workers/reviewer/worker.md'] = [
       '---', 'workerRole: custom', 'description: Independently reviews work against acceptance criteria.',
@@ -247,21 +247,45 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
   async function saveAutomation(id, automationId, body) {
     const { files } = await source(id)
     const path = 'automations/' + automationId + '/automation.md'
+    const hook = body.hook
+    if (hook && (typeof hook !== 'object' || Array.isArray(hook))) throw new HttpError(400, 'Provide a lifecycle hook')
+    if (hook && Boolean(files[path]) !== (body.replace === true)) throw new HttpError(409, 'The hook source already exists or has been removed')
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 120 ||
         typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 8000 ||
-        typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120) {
-      throw new HttpError(400, 'Provide a name, a calendar cron, and worker instructions')
+        (!hook && (typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120))) {
+      throw new HttpError(400, 'Provide a name, a trigger and worker instructions')
+    }
+    if (hook) {
+      const destination = get(hook.targetFactory || id)
+      if (!destination.definition.blueprints.some(({ id, internal }) => id === body.blueprintId && !internal)) {
+        throw new HttpError(400, 'Choose an available target workflow or worker')
+      }
     }
     const extension = {
-      enabled: body.enabled === true, timezone: body.timezone || 'UTC', blueprintId: body.blueprintId || 'coding-workflow',
+      enabled: body.enabled === true, blueprintId: body.blueprintId || 'coding-workflow',
+      ...(!hook && { timezone: body.timezone || 'UTC' }),
+      ...(hook?.targetFactory && hook.targetFactory !== id && { targetFactory: hook.targetFactory }),
+      ...(hook?.waitForCompletion && { waitForCompletion: true }),
+      ...(hook?.includeOutput && { includeOutput: true }),
       ...(body.projectId && { projectId: body.projectId }),
       ...(body.source && { eventSource: body.source }),
       ...(body.poll && { poll: body.poll }),
     }
     const frontmatter = {
       displayName: body.name.trim(),
-      triggers: [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
+      triggers: hook ? [{ provider: 'processrig', event: hook.event, filter: hook.filter ?? {} }]
+        : [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
       'x-blackarc': extension,
+    }
+    if (hook && files[path]) {
+      const existing = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(files[path])
+      const existingMetadata = existing && parse(existing[1])
+      if (existingMetadata?.triggers?.length !== 1 || existingMetadata.triggers[0].provider !== 'processrig' ||
+          Object.keys(existingMetadata).some((key) => !['displayName', 'triggers', 'enabled', 'x-blackarc'].includes(key)) ||
+          Object.keys(existingMetadata['x-blackarc'] ?? {}).some((key) =>
+            !['enabled', 'blueprintId', 'targetFactory', 'waitForCompletion', 'includeOutput', 'projectId'].includes(key))) {
+        throw new HttpError(422, 'Edit this hook in Studio to preserve its source settings')
+      }
     }
     files[path] = '---\n' + stringify(frontmatter) + '---\n\n' + body.prompt.trim() + '\n'
     return { revision: (await update(id, { files, revision: body.revision })).revision }

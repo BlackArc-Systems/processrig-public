@@ -6,7 +6,7 @@ ProcessRig by BlackArc combines a self-hosted factory runtime, a versioned opera
 
 ### Highlights
 
-- **Spec-driven work.** Astra produces OpenSpec artifacts, an operator reviews the plan, Sol implements and verifies approved work, and Luna prepares the handoff. Standalone worker conversations support follow-up.
+- **Spec-driven work.** Plumb produces OpenSpec artifacts, an operator reviews the plan, Rivet implements and verifies approved work, and Folio prepares the handoff. Standalone worker conversations support follow-up.
 - **Factory Studio.** Create independent factories, import OFS trees and worker folders, edit blueprints visually or in YAML, and validate before activating a revision. Threads keep their intake revision. Starter workflows include V-model and agentic development lifecycle templates.
 - **Workflow controls.** Run semantic routes and gates, nested scopes, and dependency-aware parallel branches. The runtime reports conflicts before joining overlapping edits.
 - **Model profiles.** Route workers to OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic, or Gemini. Discover model IDs, assign models in editable factories, and manage API keys for approved endpoint templates.
@@ -20,6 +20,7 @@ ProcessRig by BlackArc combines a self-hosted factory runtime, a versioned opera
 1. Back up the configured data directory.
 2. Run `npm ci`, `npm run validate`, `npm test`, and `npm run build`.
 3. Restart the control plane with its existing data directory and settings. Existing single-endpoint model configuration remains supported. Add optional provider, integration, or runner settings independently.
-4. Recheck a waiting gate, a model-backed thread, and each enabled integration before opening the instance to operators.
+4. Update any schedules, lifecycle hooks, or API calls that target standalone workers in the bundled factory. Use `plumb`, `rivet`, and `folio` in place of `astra`, `sol`, and `luna`, respectively. Existing model and provider environment overrides still apply. [Worker model settings](operations.md#assign-models-to-workers)
+5. Recheck a waiting gate, a model-backed thread, and each enabled integration before opening the instance to operators.
 
 The current deployment model is one control plane and one write-owning process per data directory. Verification can use a separate runner. Release verification uses scripted demo runs, local model or provider fixtures, and isolated connector tests. Test your own credentials, provider account, network, and repositories before enabling external delivery. [Operations](operations.md) · [Enterprise evaluation](enterprise.md) · [OpenSpec change records](../openspec/changes/)

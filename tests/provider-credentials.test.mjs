@@ -28,7 +28,7 @@ test('managed provider credentials are pinned to allowed templates and persisted
 
     const result = await vault.put({ id: 'work', label: 'Work key', template: 'external', apiKey: 'test-secret-1' })
     assert.deepEqual(result, { id: 'work', template: 'external', label: 'Work key', type: 'openai-responses', configured: true })
-    const selection = resolveModel(config, { id: 'sol', name: 'Sol', model: 'auto', provider: 'work' })
+    const selection = resolveModel(config, { id: 'rivet', name: 'Rivet', model: 'auto', provider: 'work' })
     assert.equal(selection.profile.apiKey, 'test-secret-1')
     assert.equal(selection.profile.baseUrl, 'https://models.example/v1')
     assert.equal(selection.model, 'fixture-model')
@@ -101,7 +101,7 @@ test('built-in credential setup enables new model runs without changing existing
     }
     assert.equal((await read('/factory')).mode, 'demo')
     assert.equal((await read('/provider-credentials')).templates.length, 3)
-    const demo = await (await write('/threads', { title: 'Example', prompt: 'Demo request', blueprintId: 'sol' })).json()
+    const demo = await (await write('/threads', { title: 'Example', prompt: 'Demo request', blueprintId: 'rivet' })).json()
     await complete(demo.id)
 
     const created = await write('/provider-credentials', {
@@ -114,7 +114,7 @@ test('built-in credential setup enables new model runs without changing existing
     await complete(demo.id, (thread) => thread.outputs.length >= 2)
     assert.equal(modelRequests, 0)
 
-    const live = await (await write('/threads', { title: 'Real mode', prompt: 'Model-backed request', blueprintId: 'sol' })).json()
+    const live = await (await write('/threads', { title: 'Real mode', prompt: 'Model-backed request', blueprintId: 'rivet' })).json()
     assert.equal(live.mode, 'model')
     assert.equal((await complete(live.id)).outputs[0].text, 'Fixture result.')
     assert.equal(modelRequests, 1)

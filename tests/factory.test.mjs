@@ -68,11 +68,15 @@ test('imports validated factory files into an editable registry entry', async (t
 
 test('the coding workflow exposes its OpenSpec package and waits for approval', async (t) => {
   const request = await fixture(t)
+  const { body: factory } = await request('/factory')
+  const starters = [['plumb', 'Plumb'], ['rivet', 'Rivet'], ['folio', 'Folio']]
+  assert.deepEqual(factory.workers.map(({ id, name }) => [id, name]).sort(), [...starters].sort())
+  assert.deepEqual(factory.blueprints.filter(({ conversational }) => conversational).map(({ id, name }) => [id, name]), starters)
   const started = await request('/threads', { title: 'Add a report', prompt: 'Specify the report output' })
   assert.equal(started.status, 201)
   const path = '/threads/' + started.body.id
   const waiting = await waitFor('waiting', request, path)
-  assert.deepEqual(waiting.outputs.map((output) => output.worker), ['astra'])
+  assert.deepEqual(waiting.outputs.map((output) => output.worker), ['plumb'])
   const spec = await request(path + '/spec')
   assert.equal(spec.status, 200)
   assert.deepEqual(spec.body.documents.map(({ path }) => path.split('/').slice(3).join('/')),
@@ -80,13 +84,13 @@ test('the coding workflow exposes its OpenSpec package and waits for approval', 
   assert.equal((await request(path + '/messages', { message: 'Skip review' })).status, 409)
   await request(path + '/gate', { gateId: waiting.gate.id, decision: 'approve', note: 'Ready' })
   const done = await waitFor('completed', request, path)
-  assert.deepEqual(done.outputs.map((output) => output.worker), ['astra', 'sol', 'luna'])
+  assert.deepEqual(done.outputs.map((output) => output.worker), ['plumb', 'rivet', 'folio'])
   assert.equal(done.outputs[0].decisions[0].response, 'Ready')
 })
 
 test('a standalone worker can continue a completed thread', async (t) => {
   const request = await fixture(t)
-  const { body } = await request('/threads', { title: 'Write an intro', prompt: 'Draft it', blueprintId: 'luna' })
+  const { body } = await request('/threads', { title: 'Write an intro', prompt: 'Draft it', blueprintId: 'folio' })
   const path = '/threads/' + body.id
   const initial = await waitFor('completed', request, path)
   assert.equal(initial.outputs.length, 1)
@@ -105,7 +109,7 @@ test('factory revisions, automation dispatch, and thread lists stay factory-scop
   const { body: source } = await request(path)
   const files = { ...source.files, 'automations/intake/automation.md': [
     '---', 'displayName: Quote intake', 'triggers:', '  - provider: webhook', '    event: received',
-    'x-blackarc:', '  enabled: true', '  blueprintId: luna', '---', 'Write a quote summary.',
+    'x-blackarc:', '  enabled: true', '  blueprintId: folio', '---', 'Write a quote summary.',
   ].join('\n') }
   const saved = await request(path, { files, revision: source.revision }, 'PUT')
   assert.equal(saved.status, 200)
@@ -127,4 +131,40 @@ test('factory revisions, automation dispatch, and thread lists stay factory-scop
   const done = await waitFor('completed', request, runPath)
   assert.deepEqual(done.outputs.map(({ stageId }) => stageId), ['research', 'develop', 'assess', 'implement', 'document'])
   assert.ok(done.events.some(({ type }) => type === 'routing.finished'))
+})
+
+test('OpenSpec gate keeps revisions and requires approval of the latest draft', async (t) => {
+  const request = await fixture(t)
+  const created = await request('/threads', { title: 'Review an artifact', prompt: 'Add a CSV export.' })
+  const path = '/threads/' + created.body.id
+  const waiting = await waitFor('waiting', request, path)
+  const { body: first } = await request(path + '/review')
+  assert.equal(first.revision, 1)
+  assert.ok(first.canEdit)
+  const design = first.files.find(({ path }) => path.endsWith('/design.md'))
+  const edited = await request(path + '/review', {
+    id: first.id, revision: 1, ...design, text: design.text + '\n\nUse UTC dates.',
+  }, 'PUT')
+  assert.equal(edited.body.revision, 2)
+  assert.equal((await request(path + '/gate', {
+    gateId: waiting.gate.id, instance: waiting.gate.instance, decision: 'approve',
+  })).status, 409)
+  assert.equal((await request(path + '/review', { id: first.id, revision: 1, ...design }, 'PUT')).status, 409)
+
+  const requested = await request(path + '/review', { id: first.id, revision: 2, note: 'Include empty-state behavior.' })
+  assert.equal(requested.status, 202)
+  const revised = await waitFor('waiting', request, path)
+  assert.equal(revised.review.revision, 3)
+  const { body: final } = await request(path + '/review')
+  const revisedDesign = final.files.find(({ path }) => path === design.path)
+  assert.match(revisedDesign.text, /Use UTC dates/)
+  assert.match(revisedDesign.text, /Include empty-state behavior/)
+  assert.equal((await request(path + '/review?revision=1')).body.files.find(({ path }) => path === design.path).text, design.text)
+  assert.equal((await request(path + '/gate', { gateId: revised.gate.id, decision: 'approve' })).status, 409)
+  assert.equal((await request(path + '/gate', {
+    gateId: revised.gate.id, instance: revised.gate.instance, decision: 'approve',
+  })).status, 200)
+  const completed = await waitFor('completed', request, path)
+  assert.ok(completed.events.some(({ type, data }) => type === 'gate.approved' && data.revision === 3))
+  assert.equal((await request(path + '/review')).body.canEdit, false)
 })

@@ -6,7 +6,7 @@ The repository has a factory definition, an execution engine and an interface pr
 
 - Restore the local application and factory validation command.
 - Give operators a workspace for conversations, approval decisions, run activity and patch review.
-- Give Astra, Sol and Luna dedicated roles and preserve their handoffs in the full workflow.
+- Give Plumb, Rivet and Folio dedicated roles and preserve their handoffs in the full workflow.
 - Surface OpenSpec change artifacts for review before implementation.
 - Support an optional isolated verification tool on a self-hosted runner.
 

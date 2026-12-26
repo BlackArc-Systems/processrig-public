@@ -21,7 +21,7 @@ const baseFactory = (target) => cp('factories/minimal', target, {
 
 const verificationScorer = `---
 name: Verification evidence
-workers: [sol]
+workers: [rivet]
 labels:
   - value: verified
     score: 1
@@ -46,7 +46,7 @@ test('OFS evaluation validation rejects duplicate labels and unlisted benchmark 
     await source(directory, scorer, verificationScorer.replace('value: no-evidence', 'value: verified'))
     await assert.rejects(loadFactory(directory), /scorer labels must be unique/)
     await source(directory, scorer, verificationScorer)
-    await source(directory, 'benchmarks/sample/suite.yaml', 'name: Sample\nworker: sol\n')
+    await source(directory, 'benchmarks/sample/suite.yaml', 'name: Sample\nworker: rivet\n')
     await source(directory, 'benchmarks/sample/tasks/stray.yaml', '{}')
     await assert.rejects(loadFactory(directory), /task files and listed task IDs must match/)
   } finally {
@@ -97,14 +97,14 @@ model: fixture-judge
 Check that the release note names the version it inspected.
 `)
   await source(factory, 'benchmarks/comparison/suite.yaml', `name: Release comparison
-worker: sol
+worker: rivet
 correctnessScorer:
   model: fixture-judge
 configurations:
   - name: baseline
   - name: variant
     workers:
-      - worker: sol
+      - worker: rivet
         model: fixture-variant
 tasks: [report-version]
 `)
@@ -178,7 +178,7 @@ x-blackarc:
     assert.equal(initial.scorers.length, 2)
     assert.equal(initial.suites[0].tasks[0].id, 'report-version')
     const thread = await (await create('/threads', {
-      title: 'Current version', prompt: 'Read the version', blueprintId: 'sol', projectId: 'local',
+      title: 'Current version', prompt: 'Read the version', blueprintId: 'rivet', projectId: 'local',
     })).json()
     const automated = await wait(() => get('/evaluations'), ({ results }) => results.some((item) => item.status === 'completed'))
     assert.deepEqual(automated.results.map(({ scorerId, label }) => [scorerId, label]), [['verify', 'no-evidence']])

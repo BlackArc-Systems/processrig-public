@@ -12,7 +12,7 @@ The control plane SHALL support sending verification requests to a configured se
 #### Scenario: Verify a current workspace snapshot
 
 - **GIVEN** a thread is configured to use the remote runner
-- **WHEN** Sol requests verification after editing the workspace
+- **WHEN** Rivet requests verification after editing the workspace
 - **THEN** the runner executes against a per-request snapshot that includes the current changes
 - **AND** the control plane retains the outcome alongside the thread's other verification evidence
 

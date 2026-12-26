@@ -49,7 +49,7 @@ Run the CLI against the directory or open **Factory → Blueprint & files → Im
 npm run validate -- /path/to/local-factory --json
 ```
 
-The bundled coding factory provides a larger working example. It includes three stage prompts, a Node runner, a disabled webhook template, a worker-local handoff skill, a change evidence scorer, and a release notes benchmark suite. [Bundled factory source](../factories/minimal/)
+The bundled coding factory assigns three stages to Plumb, Rivet, and Folio. It includes a Node runner, a disabled webhook template, a handoff skill in Folio's worker directory, a change evidence scorer, and a release notes benchmark suite. [Bundled factory source](../factories/minimal/)
 
 ## What the files describe
 

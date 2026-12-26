@@ -29,18 +29,18 @@ Start a workflow in **Overview** and follow its stages under **Threads**. For a 
 
 ## Configure model-backed work
 
-Set `BSF_PROVIDERS` in a local `.env` file at the repository root. Each entry is a named profile, so one factory can use multiple endpoints. The following example uses Ollama for Sol and Luna and Anthropic for Astra. Load `qwen3:8b` in Ollama and replace the Claude model placeholder with an ID available to your account. [Ollama model](https://ollama.com/library/qwen3:8b)
+Set `BSF_PROVIDERS` in a local `.env` file at the repository root. Each entry is a named profile, so one factory can use multiple endpoints. The following example uses Ollama for Rivet and Folio and Anthropic for Plumb. Load `qwen3:8b` in Ollama and replace the Claude model placeholder with an ID available to your account. [Ollama model](https://ollama.com/library/qwen3:8b)
 
 ```dotenv
 BSF_PROVIDERS='{"local":{"type":"openai","label":"Ollama","baseUrl":"http://127.0.0.1:11434/v1","defaultModel":"qwen3:8b"},"claude":{"type":"anthropic","label":"Anthropic","apiKeyEnv":"ANTHROPIC_API_KEY"}}'
 BSF_DEFAULT_PROVIDER=local
-BSF_PROVIDER_ASTRA=claude
-BSF_MODEL_ASTRA=your-claude-model-id
-BSF_MODEL_SOL=local:qwen3:8b
+BSF_PROVIDER_PLUMB=claude
+BSF_MODEL_PLUMB=your-claude-model-id
+BSF_MODEL_RIVET=local:qwen3:8b
 BSF_PROJECTS='{"sample":"/srv/git/sample"}'
 ```
 
-Set `ANTHROPIC_API_KEY` in the control-plane environment for this example. Remove the `claude` profile and Astra overrides to run all three roles with the local default.
+Set `ANTHROPIC_API_KEY` in the control-plane environment for this example. Remove the `claude` profile and Plumb overrides to run all three roles with the local default.
 
 ### Choose an adapter
 
@@ -58,7 +58,9 @@ Profiles take a protocol `type` and optional `baseUrl`, `label`, `apiKeyEnv`, `m
 
 ### Assign models to workers
 
-A worker can select its own profile through `model: "profile-id:model-id"` or `x-blackarc.provider` together with a plain `model` value in its frontmatter. This takes priority over role environment settings. For the bundled roles, `BSF_PROVIDER_ASTRA`, `BSF_PROVIDER_SOL`, and `BSF_PROVIDER_LUNA` select a profile, and the corresponding `BSF_MODEL_*` variables select a model. A qualified role model also selects its profile. A model ID like `qwen3:8b` stays intact when `qwen3` is outside the configured profile list.
+A worker can select its own profile through `model: "profile-id:model-id"` or `x-blackarc.provider` together with a plain `model` value in its frontmatter. This takes priority over role environment settings. For the bundled roles, `BSF_PROVIDER_PLUMB`, `BSF_PROVIDER_RIVET`, and `BSF_PROVIDER_FOLIO` select a profile, and the corresponding `BSF_MODEL_*` variables select a model. A qualified role model also selects its profile. A model ID like `qwen3:8b` stays intact when `qwen3` is outside the configured profile list.
+
+Existing environment overrides with the `ASTRA`, `SOL`, and `LUNA` suffixes also apply to Plumb, Rivet, and Folio respectively. If both names are configured for the same setting, the new name takes precedence for the new worker.
 
 An unqualified worker uses the role provider or the default profile, then resolves its model from the role override, the worker's model, or that profile's `defaultModel`. To keep a model assignment in the factory definition, put it in the worker's Markdown frontmatter.
 
@@ -110,8 +112,8 @@ Use a Git checkout with the intended base commit checked out. The service clones
 | `BSF_SECURE_COOKIE` | Set to `true` when serving the workspace over HTTPS | `false` |
 | `BSF_PROVIDERS` | JSON map of named model provider profiles | `{}` |
 | `BSF_DEFAULT_PROVIDER` | Default profile ID | Legacy endpoint if set, otherwise first profile |
-| `BSF_PROVIDER_ASTRA`, `BSF_PROVIDER_SOL`, `BSF_PROVIDER_LUNA` | Override the provider for a bundled role | Default profile |
-| `BSF_MODEL_ASTRA`, `BSF_MODEL_SOL`, `BSF_MODEL_LUNA` | Override the bundled role model with a plain or profile-qualified ID | Worker model or profile default |
+| `BSF_PROVIDER_PLUMB`, `BSF_PROVIDER_RIVET`, `BSF_PROVIDER_FOLIO` | Override the provider for a bundled role | Default profile |
+| `BSF_MODEL_PLUMB`, `BSF_MODEL_RIVET`, `BSF_MODEL_FOLIO` | Override the bundled role model with a plain or profile-qualified ID | Worker model or profile default |
 | `BSF_MODEL_BASE_URL` | Base URL for the legacy OpenAI-compatible profile | Unset |
 | `BSF_MODEL_API_KEY` | Optional credential for the legacy profile | Unset |
 | `BSF_RUNNER_IMAGE` | Docker image for local verification or the standalone runner | Unset |
@@ -182,7 +184,9 @@ In an editable factory, **Upload worker folder** opens a folder picker for the d
 
 A **worker** is a named AI agent role. Its file at `workers/<id>/worker.md` defines the job in Markdown and holds settings such as its role, display name, and model in YAML frontmatter. The stage supplies the assignment for that run. A **skill** is a reusable procedure a worker follows, such as a checklist for reviewing a quote. The worker can use a skill and call a tool during the same stage.
 
-The bundled software factory uses Astra, Sol, and Luna to demonstrate planning, implementation, and handoff. For your own setup, create an editable factory, add your worker files, and assign them to stages in **Blueprint editor**. A factory has one `foreman` worker, named by `blueprint.worker`. Use `workerRole: custom` for an additional role unless you intend to replace the foreman. For workers created in **Source files**, add their IDs to `x-blackarc.standaloneWorkers` to make them available in **Worker Chat**.
+The bundled software factory defines Plumb (`plumb`) for planning, Rivet (`rivet`) for implementation, and Folio (`folio`) for handoff. The worker IDs are used in stage assignments and as `blueprintId` values for standalone runs. [Bundled factory manifest](../factories/minimal/factory.yaml)
+
+For your own setup, create an editable factory, add your worker files, and assign them to stages in **Blueprint editor**. A factory has one `foreman` worker, named by `blueprint.worker`. Use `workerRole: custom` for an additional role unless you intend to replace the foreman. For workers created in **Source files**, add their IDs to `x-blackarc.standaloneWorkers` to make them available in **Worker Chat**.
 
 Choose the upload location by how you want the file used.
 
@@ -193,7 +197,13 @@ Choose the upload location by how you want the file used.
 | Requirements, a brief, or data for a single request | Paperclip in the new-thread composer | Supplies evidence for one thread. An approved spec you already have can go here. Name it as the source of requirements in the request. |
 | Instructions for one recurring stage | Import as `stages/<name>.md`, then reference it with `prompt: {file: stages/<name>.md}` | Gives the assigned worker the same assignment instructions each time the stage runs. |
 
-In the software starter, the first stage uses your request and any attached requirements to draft an OpenSpec package for that run. Open the package at the approval gate. The implementation stage starts after approval and the workspace protects the approved package from later worker edits. For a workflow that uses your own specification and approval process, an editable factory can use ordinary stages and gates with `x-blackarc.specDriven: false`.
+In the software starter, the first stage uses your request and any attached requirements to draft an OpenSpec package. The implementation stage starts after approval and the workspace protects the approved package from later worker edits. A factory can use ordinary stages and gates with `x-blackarc.specDriven: false` to supply its own approval process.
+
+### Review and revise a draft
+
+At an approval gate, select **Review draft** to inspect the OpenSpec draft or changed text deliverables. Select a file, choose **Edit file**, and select **Save revision** to keep a new version. Use the revision selector to view older versions. If you want the worker to revise the draft, enter feedback at the gate and choose **Request changes**. When the worker returns, review the new version and explicitly approve it to advance. A failed revision returns to the previous draft.
+
+The runtime applies the approved revision to the working copy before the next stage. The **Artifacts** panel retains review history and lets you preview or download completed text deliverables. The Git patch reflects the accepted files.
 
 ### Set factory and worker scope
 
@@ -264,7 +274,7 @@ x-blackarc:
 
 In an editable factory, open **Factory → Automations → New schedule**. Choose a workflow, feed, or allowed polling tool, set its cron expression and time zone, select a workflow or worker, and save. Edit saved rules in **Blueprint & files**. Use **Run now** to dispatch an enabled rule or poll its source on demand.
 
-Add a Markdown source file at `automations/<id>/automation.md`. The YAML frontmatter includes the OFS schedule and ProcessRig dispatch settings. The Markdown body supplies the request. The following example targets Luna at 9 a.m. Chicago time on weekdays.
+Add a Markdown source file at `automations/<id>/automation.md`. The YAML frontmatter includes the OFS schedule and ProcessRig dispatch settings. The Markdown body supplies the request. The following example targets Folio at 9 a.m. Chicago time on weekdays.
 
 ```markdown
 ---
@@ -277,7 +287,7 @@ triggers:
 x-blackarc:
   enabled: true
   timezone: America/Chicago
-  blueprintId: luna
+  blueprintId: folio
 ---
 Prepare a handoff from the current project context.
 ```
@@ -285,6 +295,43 @@ Prepare a handoff from the current project context.
 Use a five-field cron expression or a supported descriptor such as `@hourly`. `x-blackarc.timezone` defaults to UTC. Existing rules can set `everyMinutes` from 5 to 10,080 to use interval scheduling instead of cron. `projectId` optionally selects a registered repository. Use the blueprint ID for a workflow or role available in the selected factory.
 
 For a webhook-only automation, use OFS trigger metadata such as `provider: webhook` and `event: received` without a schedule or interval. Configure `BSF_TOKEN` and use the operator bearer credential to call `POST /api/v1/factories/:id/automations/:automationId/trigger`. The JSON body accepts optional `context` and `eventId`. Reusing an event ID for the same factory and rule returns the existing thread.
+
+### Start a run from a lifecycle event
+
+A lifecycle hook belongs to the factory where the event occurs. It starts a separate run in that factory or another registered factory. To send a Folio draft for review, open an editable factory that exposes **Folio** in Worker Chat. Go to **Factory → Automations → New hook** and enter **Quality review**. Select **Stage completed**, choose **Folio** as **Source workflow**, and select its `work` stage. Choose the bundled factory as the **Target factory** and **Coding workflow** as **Workflow or worker**. Leave **Repository** on **Use target default**, select **Wait for the child to complete**, and enter `Review the draft sent with this event.` Check **Send source output to the target** and **Enable when saved**, then select **Save hook**. Start a new Folio conversation and follow the child link under **Waiting for required hooks**. Complete the child workflow, including its normal approval gate, to resume the parent.
+
+The equivalent OFS automation is `automations/quality-review/automation.md` in the source factory. Omit `targetFactory` to run the selected target in the source factory.
+
+```markdown
+---
+displayName: Quality review
+triggers:
+  - provider: processrig
+    event: stage.completed
+    filter:
+      blueprint: folio
+      stage: work
+x-blackarc:
+  enabled: true
+  targetFactory: default
+  blueprintId: coding-workflow
+  waitForCompletion: true
+  includeOutput: true
+---
+Review the draft sent with this event.
+```
+
+From **Stages**, select a stage and choose **Add hook** to prefill its workflow, stage, and completion event. Cross-factory references in uploaded source resolve at dispatch, so the target factory and workflow need to exist before the event fires.
+
+In source files, use the event ID and the source factory's IDs for filters. The available fields are `blueprint`, `stage`, `worker`, `tool`, `gate`, and Boolean `ok`. Each configured field must match the event, and an omitted field matches any value. Events include run and stage transitions, gate decisions, revisions, model and tool calls, delegate runs, and pull request delivery. Edit rules with multiple triggers in **Blueprint & files**. To test a lifecycle-only rule, run a workflow that produces its event. [Lifecycle event catalog](../packages/automation/src/lifecycle.mjs)
+
+- **Background hooks** start independent child runs and let the parent continue. **Required hooks** pause the parent without occupying a worker slot, even across a service restart. The parent resumes after every required child completes. A required child that fails, is rejected, is canceled, or cannot start causes the parent to fail. Canceling the parent or failing a required hook cancels its unfinished required children. Waiting is available for `thread.created`, `stage.completed`, `parallel.completed`, `gate.approved`, and `gate.rejected`.
+- **Snapshots** keep the source rule fixed for its run. A same-factory child uses that run's factory definition. A cross-factory child uses the target's active definition at dispatch. Saving or pausing a rule affects new source runs.
+- **Output** is optional. The child receives event metadata and up to 8,000 characters of source output when enabled for `stage.completed`, `parallel.completed`, or `thread.completed`. The parent retains the most recent six required child results as context, with up to 2,000 characters from each child's final output. The child uses its own selected project and workspace. Files and patches stay with the run that produced them.
+
+A hook can run once along any parent-to-child chain, with up to four nested levels and 64 child runs per starting run. Benchmark threads do not dispatch lifecycle hooks.
+
+Before-model and before-tool lifecycle events dispatch background runs. Use OFS pre-tool permission hooks to deny a worker tool call. [OFS permission hook configuration](open-factory-spec.md#enforce-a-hook-before-tool-use)
 
 ### Configure event sources
 
@@ -331,20 +378,20 @@ Set `x-blackarc.parallel: true` on a nested scope. Its children are leaf stages 
 
 ```yaml
 assembly:
-  worker: sol
+  worker: rivet
   start: {to: implement-main}
   x-blackarc: {parallel: true}
   stages:
     implement-main:
-      worker: sol
+      worker: rivet
       prompt: Implement the main change.
       to: end
     draft-notes:
-      worker: luna
+      worker: folio
       prompt: Draft the release notes in release-notes.md.
       to: end
     check:
-      worker: sol
+      worker: rivet
       prompt: Verify the joined code and release notes.
       x-blackarc: {needs: [implement-main, draft-notes]}
       to: end

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { CalendarClock, CircleAlert, Play, Plus } from "lucide-react";
+import { CalendarClock, CircleAlert, Play, Plus, Waypoints } from "lucide-react";
 import { request } from "./client";
+import HookForm from "./HookForm";
+import { isLifecycleOnly, lifecycleEvents } from "../../../packages/automation/src/lifecycle.mjs";
 
 const date = (value) => value ? new Date(value).toLocaleString() : "—";
 const slug = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -46,11 +48,11 @@ function ScheduleForm({ factory, options, save, busy }) {
   </form>;
 }
 
-export default function AutomationStudio({ factory, onChanged, onRun }) {
+export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
   const endpoint = "/factories/" + encodeURIComponent(factory.id);
-  const [creating, create] = useState(false);
+  const [creating, create] = useState(() => factory.editable && hook ? { kind: "hook", preset: hook } : null);
   const [busy, setBusy] = useState("");
-  const [options, setOptions] = useState({ sources: [], tools: [] });
+  const [options, setOptions] = useState({ sources: [], tools: [], targets: [] });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -61,21 +63,25 @@ export default function AutomationStudio({ factory, onChanged, onRun }) {
     return () => { alive = false; };
   }, [creating, endpoint, factory.revision]);
 
+  async function saveHook(data, id) {
+    return save({ ...data, id: id ?? slug(data.name), replace: Boolean(id) });
+  }
+
   async function save(data, message) {
     setError("");
     setNotice("");
     if (!data) { setError(message); return; }
     if (!data.id) { setError("Use a name with letters or numbers."); return; }
-    if (factory.automations?.some(({ id }) => id === data.id)) {
-      setError("This schedule already exists. Edit its automation file in Studio or choose a new name.");
+    if (!data.replace && factory.automations?.some(({ id }) => id === data.id)) {
+      setError("This automation already exists. Choose a new name or edit its source in Studio.");
       return;
     }
     setBusy("save");
     try {
       const { id, ...body } = data;
       await request(endpoint + "/automations/" + id, { ...body, revision: factory.revision }, "PUT");
-      create(false);
-      setNotice("Schedule saved.");
+      create(null);
+      setNotice(data.hook ? "Hook saved." : "Schedule saved.");
       onChanged?.();
     } catch (failure) { setError(failure.message); }
     finally { setBusy(""); }
@@ -101,26 +107,39 @@ export default function AutomationStudio({ factory, onChanged, onRun }) {
     try {
       await request(endpoint + "/automations/" + encodeURIComponent(rule.id),
         { revision: factory.revision, enabled: !rule.enabled }, "PATCH");
-      setNotice(rule.enabled ? "Schedule paused." : "Schedule enabled.");
+      setNotice(rule.enabled ? "Automation paused." : "Automation enabled.");
       onChanged?.();
     } catch (failure) { setError(failure.message); }
     finally { setBusy(""); }
   }
 
+  const edited = creating?.rule;
+  const open = (kind, rule) => { create(creating?.kind === kind && creating?.rule?.id === rule?.id ? null : { kind, rule }); setError(""); };
   return <section className="panel configuration schedule-panel">
-    <div className="section-heading"><div><h2>Automations</h2><p>Schedule workflows or poll a connected tool for new work.</p></div>
-      {factory.editable && <button className="secondary" onClick={() => { create(!creating); setError(""); }}><Plus size={15}/>{creating ? "Close" : "New schedule"}</button>}
+    <div className="section-heading"><div><h2>Automations</h2><p>Start workflows on schedules, tool polls, or run events.</p></div>
+      {factory.editable && <div className="schedule-actions">
+        <button className="secondary" onClick={() => open("schedule")}><Plus size={15}/>{creating?.kind === "schedule" ? "Close" : "New schedule"}</button>
+        <button className="secondary" onClick={() => open("hook")}><Waypoints size={15}/>{creating?.kind === "hook" && !edited ? "Close" : "New hook"}</button>
+      </div>}
     </div>
-    {creating && <ScheduleForm factory={factory} options={options} save={save} busy={Boolean(busy)}/>}
+    {creating?.kind === "schedule" && <ScheduleForm factory={factory} options={options} save={save} busy={Boolean(busy)}/>}
+    {creating?.kind === "hook" && <HookForm key={edited?.id ?? "new"} factory={factory} targets={options.targets ?? []}
+      rule={edited} preset={creating.preset} save={saveHook} busy={Boolean(busy)}/>}
     {factory.automations?.length > 0 ? <ul className="automation-list">{factory.automations.map((rule) => <li key={rule.id}>
-      <div><strong>{rule.name}</strong><small>{rule.source || rule.poll?.tool || "Workflow"} · {rule.enabled ? rule.nextAt ? "Next " + date(rule.nextAt) : "On demand" : "Paused"}</small>
+      <div><strong>{rule.name}</strong><small>{rule.hooks?.length ? rule.hooks.map(({ event }) => lifecycleEvents[event]).join(" / ")
+        : rule.source || rule.poll?.tool || "Workflow"} · {rule.enabled ? rule.nextAt ? "Next " + date(rule.nextAt)
+        : rule.hooks?.length ? rule.waitForCompletion ? "Required hook" : "Background hook" : "On demand" : "Paused"}</small>
+        {rule.hooks?.length > 0 && <small>{rule.hooks.flatMap(({ filter }) => Object.entries(filter)
+          .map(([field, value]) => field + " " + value)).join(" · ") || "All matching runs"} {" → "}{rule.targetFactory ? rule.targetFactory + " / " : ""}{rule.blueprintId}</small>}
         {rule.lastPoll && <small>{rule.lastPoll.status === "failed" ? rule.lastPoll.error : rule.lastPoll.status === "polling"
           ? "Polling…" : "Last poll started " + rule.lastPoll.created + " threads"}</small>}</div>
       <div className="schedule-actions">
+        {factory.editable && isLifecycleOnly(rule) && rule.hooks.length === 1 && !rule.id.includes("/") &&
+          <button className="secondary" aria-pressed={edited?.id === rule.id} disabled={Boolean(busy)} onClick={() => open("hook", rule)}>Edit hook</button>}
         {factory.editable && <button className="secondary" disabled={Boolean(busy)} onClick={() => toggle(rule)}>{rule.enabled ? "Pause" : "Enable"}</button>}
-        {rule.enabled && <button className="secondary" disabled={Boolean(busy)} onClick={() => run(rule.id)}><Play size={14}/> Run now</button>}
+        {rule.enabled && !isLifecycleOnly(rule) && <button className="secondary" disabled={Boolean(busy)} onClick={() => run(rule.id)}><Play size={14}/> Run now</button>}
       </div>
-    </li>)}</ul> : !creating && <p>No schedules yet. {factory.editable ? "Create one here or add an automation source file." : "Create an editable factory to schedule work."}</p>}
+    </li>)}</ul> : !creating && <p>No automations yet. {factory.editable ? "Add a hook, create a schedule, or upload an automation source file." : "Create an editable factory to add automations."}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert"><CircleAlert size={16}/>{error}</p>}
   </section>;

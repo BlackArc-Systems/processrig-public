@@ -36,10 +36,13 @@ function demoOutput(worker, thread) {
   const request = `Request: ${thread.title}`
   switch (worker.id) {
     case 'astra':
+    case 'plumb':
       return `${request}\n\nProposed approach\n1. Identify the existing behavior and affected interfaces.\n2. Agree on acceptance criteria before implementation.\n3. Verify the changed behavior and record release implications.\n\nReview checkpoint\nConfirm that the task, validation steps, and intended scope are clear.`
     case 'sol':
+    case 'rivet':
       return `${request}\n\nImplementation checklist\n- Locate the relevant code and tests.\n- Apply the smallest change that meets the approved criteria.\n- Run focused tests and record the results.\n\nDemo mode produced a checklist. No repository files were changed and no tests were run.`
     case 'luna':
+    case 'folio':
       return `${request}\n\nHandoff\nThe workflow recorded the request, review decision, and implementation checklist. Connect a model endpoint and select a workspace to generate and review a real patch.`
     default:
       return `${request}\n\nDemo stage completed for ${worker.name}. Configure a model endpoint to run this worker against repository files.`
@@ -47,7 +50,7 @@ function demoOutput(worker, thread) {
 }
 
 export async function runWorker({ config, worker, stage, thread, repo, attachedRepositories, hooks, delegate, delegates = [],
-  signal, onTrace, runnerImage, remoteRunner, composioConfig, httpToolConfig, mcpConfig, specPath, preparingSpec = false }) {
+  signal, onTrace, onLifecycle, runnerImage, remoteRunner, composioConfig, httpToolConfig, mcpConfig, specPath, preparingSpec = false, artifactRevision }) {
   if (!config) {
     await delay(230, undefined, { signal })
     return demoOutput(worker, thread)
@@ -55,17 +58,19 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
   const selected = resolveModel(config, worker, thread.modelSelection?.[worker.id])
   if (!selected) throw new Error(`Set a model ID for ${worker.name} before running this blueprint`)
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
-  const canWrite = worker.id !== 'astra' || preparingSpec
+  const canWrite = !['plumb', 'astra'].includes(worker.id) || preparingSpec || Boolean(artifactRevision)
   const allowed = (name) => (thread.definition.tools?.includes(name) ?? true) && (worker.tools?.includes(name) ?? true)
   const runner = thread.definition.runners?.find(({ id }) => id === worker.runner)
   const image = runner?.platform.linux?.dockerImage ?? runnerImage
-  const canVerify = Boolean(image || remoteRunner) && (runner || worker.id === 'sol' || worker.tools?.includes('verify')) && !preparingSpec && allowed('verify')
+  const canVerify = Boolean(image || remoteRunner) && (runner || ['rivet', 'sol'].includes(worker.id) || worker.tools?.includes('verify')) &&
+    !preparingSpec && !artifactRevision && allowed('verify')
   const network = [thread.definition.governance?.networkPolicy, worker.networkPolicy]
-  const composioTools = !thread.benchmark && thread.definition.composio?.length && networkAllows(network, 'https://backend.composio.dev')
+  const useConnections = !thread.benchmark && !artifactRevision
+  const composioTools = useConnections && thread.definition.composio?.length && networkAllows(network, 'https://backend.composio.dev')
     ? await loadComposioTools(composioConfig, thread.definition.composio, deadline) : []
-  const customTools = thread.benchmark ? [] : bindHttpTools(httpToolConfig,
+  const customTools = !useConnections ? [] : bindHttpTools(httpToolConfig,
     (thread.definition.customTools ?? []).filter((id) => networkAllows(network, httpToolConfig?.get(id)?.url)))
-  const mcpBindings = thread.benchmark ? {} : Object.fromEntries(Object.entries(effectiveMcpBindings(thread.definition, worker, mcpConfig))
+  const mcpBindings = !useConnections ? {} : Object.fromEntries(Object.entries(effectiveMcpBindings(thread.definition, worker, mcpConfig))
     .filter(([id]) => networkAllows(network, mcpConfig?.get(id)?.url)))
   const mcp = await loadMcpTools(mcpConfig, mcpBindings, deadline)
   try {
@@ -77,14 +82,17 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
           repository: { type: 'string', enum: [...attachedRepositories.keys()], description: 'Read a prepared secondary repository' } },
       } },
     })) : readTools
-    const workspaceTools = [...readAccess, ...(canWrite ? writeTools : []), ...(canVerify ? [verificationTool] : [])]
+    const scopedWrites = artifactRevision ? writeTools.filter(({ function: tool }) => tool.name === 'write_file') : writeTools
+    const workspaceTools = [...readAccess, ...(canWrite ? scopedWrites : []), ...(canVerify ? [verificationTool] : [])]
     const tools = [...workspaceTools.filter((entry) => allowed(entry.function.name)), ...integrationTools.map(({ definition }) => definition)]
     if (delegates.length) tools.push({ type: 'function', function: {
       name: 'delegate_worker', description: 'Ask an allowed sibling worker to complete a bounded part of this task',
       parameters: { type: 'object', additionalProperties: false, required: ['worker', 'request'],
         properties: { worker: { type: 'string', enum: delegates }, request: { type: 'string' } } },
     } })
-    const specInstructions = preparingSpec
+    const specInstructions = artifactRevision
+      ? 'The operator requested changes at a review gate. Revise the listed draft files in place where needed, based on the feedback. If there are no draft files, revise the stage output. Summarize the changes. The gate will reopen for explicit approval.'
+      : preparingSpec
       ? 'Before returning, use write_file to create ' + specPath + '/proposal.md, design.md, tasks.md, and at least one specs/<capability>/spec.md under that directory. Use OpenSpec delta headings such as ## ADDED Requirements, ### Requirement: <name>, and #### Scenario: <name> with WHEN and THEN. Include a task checklist in tasks.md. Only write in this change directory. Summarize the decision for the operator.'
       : specPath && 'Use the approved OpenSpec documents under ' + specPath + ' as scope. Read them before proceeding. The approved files are locked.'
     const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
@@ -110,6 +118,8 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
         request: thread.prompt,
         attachments: thread.attachments,
         externalEventEvidence: thread.eventContext,
+        requiredHookResults: thread.hookResults,
+        ...(artifactRevision && { reviewFeedback: artifactRevision.note, editableArtifactPaths: [...artifactRevision.paths] }),
         inlineOutputs,
         priorStages: thread.state.history.slice(-3).map((item) => ({ ...item, output: item.output.slice(0, 8_000) })),
         followUps: (thread.messages ?? []).slice(-8).map(({ text }) => text),
@@ -125,6 +135,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
       const started = performance.now()
       let response
       try {
+        onLifecycle?.('model.started', {})
         const result = await requestModel(selected, messages, tools, deadline)
         response = result.message
         onTrace('model', { provider: profile.id, model: redact(model), ok: true, durationMs: Math.round(performance.now() - started),
@@ -157,6 +168,7 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
           if (!toolNames.has(call.name)) throw new Error('Tool is unavailable to this worker')
           const args = JSON.parse(call.arguments)
           checkHookPolicies(hooks, call.name, args?.path)
+          onLifecycle?.('tool.started', { tool: call.name })
           if (call.name === 'delegate_worker') {
             content = await delegate(args, deadline)
             ok = true
@@ -178,7 +190,10 @@ export async function runWorker({ config, worker, stage, thread, repo, attachedR
                 thread.definition.governance?.protectedPaths?.some((path) => args.path === path || args.path.startsWith(path + '/'))) {
               throw new Error('Factory governance protects this path from changes')
             }
-            if (['write_file', 'delete_file'].includes(call.name) && specPath) {
+            if (artifactRevision && call.name === 'write_file' && !artifactRevision.paths.has(args?.path)) {
+              throw new Error('Only files in the current review draft may be changed')
+            }
+            if (!artifactRevision && ['write_file', 'delete_file'].includes(call.name) && specPath) {
               const allowed = preparingSpec
                 ? args?.path?.startsWith?.(specPath + '/') && (call.name !== 'delete_file')
                 : typeof args?.path === 'string' && args.path !== specPath && !args.path.startsWith(specPath + '/')
@@ -231,6 +246,7 @@ export async function judgeWorkflow({ config, worker, thread, signal, decision, 
         title: thread.title,
         request: thread.prompt,
         externalEventEvidence: thread.eventContext,
+        requiredHookResults: thread.hookResults,
         type: decision.type,
         stage: decision.stageId,
         conditions: decision.conditions,

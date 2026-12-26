@@ -62,14 +62,14 @@ test('profile APIs discover safe catalog entries and assign a native provider to
 
   assert.equal((await call('/factories', { id: 'mixed', name: 'Mixed profiles', template: 'general' })).status, 201)
   const { body: before } = await call('/factory?factory=mixed')
-  const assignment = { revision: before.revision, workerId: 'luna', providerId: 'native', model: 'claude-fixture' }
+  const assignment = { revision: before.revision, workerId: 'folio', providerId: 'native', model: 'claude-fixture' }
   assert.equal((await call('/factories/mixed/models', assignment, 'PUT')).status, 200)
   assert.equal((await call('/factories/mixed/models', assignment, 'PUT')).status, 409)
   const { body: after } = await call('/factory?factory=mixed')
-  assert.equal(after.workers.find(({ id }) => id === 'luna').provider, 'native')
+  assert.equal(after.workers.find(({ id }) => id === 'folio').provider, 'native')
 
   const queue = (blueprintId) => call('/threads?factory=mixed', { title: 'Profile run', prompt: 'Return a summary', blueprintId })
-  const runs = await Promise.all([queue('luna'), queue('sol')])
+  const runs = await Promise.all([queue('folio'), queue('rivet')])
   for (const { status, body } of runs) {
     assert.equal(status, 201)
     let thread
@@ -90,14 +90,18 @@ test('profile APIs discover safe catalog entries and assign a native provider to
 })
 
 test('model bindings preserve local colon tags and reject changes to a pinned endpoint', () => {
-  const build = (port) => readModels({
+  const build = (port, overrides = {}) => readModels({
     BSF_PROVIDERS: JSON.stringify({ local: { type: 'openai', baseUrl: 'http://localhost:' + port } }),
-    BSF_MODEL_SOL: 'local:qwen2.5:7b',
+    BSF_MODEL_RIVET: 'local:qwen2.5:7b',
+    ...overrides,
   })
-  const worker = { id: 'sol', name: 'Sol', model: 'auto' }
+  const worker = { id: 'rivet', name: 'Rivet', model: 'auto' }
   const pin = pinModel(resolveModel(build(11434), worker))
   assert.equal(pin.model, 'qwen2.5:7b')
   assert.throws(() => resolveModel(build(11435), worker, pin), /pinned model endpoint changed/)
+  const legacy = { BSF_PROVIDER_SOL: 'local', BSF_MODEL_SOL: 'qwen3:8b' }
+  assert.equal(resolveModel(build(11434, legacy), worker).model, pin.model)
+  assert.equal(resolveModel(build(11434, { ...legacy, BSF_MODEL_RIVET: undefined }), worker).model, 'qwen3:8b')
 })
 
 test('Responses uses stateless tool continuation and keeps provider metadata out of serialized traces', async () => {

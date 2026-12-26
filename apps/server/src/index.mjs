@@ -1,3 +1,4 @@
+import { isLifecycleOnly } from '../../../packages/automation/src/lifecycle.mjs'
 import { loadMcpTools, normalizeMcpBindings } from '../../../packages/mcp-tools/src/index.mjs'
 import { openProviderCredentials, ProviderCredentialError } from './services/provider-credentials.mjs'
 import { openIntegrationSettings } from './services/integration-settings.mjs'
@@ -14,6 +15,7 @@ import { openRunStore } from '../../../packages/run-store/src/index.mjs'
 import { openFactories } from './services/factories.mjs'
 import { readConfig, root } from './config.mjs'
 import { createThreads, HttpError } from './services/threads.mjs'
+import { ArtifactReviewError } from './services/artifact-review.mjs'
 import { authenticateWebhook, matchWebhook, networkAllows, runnerUnavailable, supportsWebhook, webhookContext } from '../../../packages/factory-policy/src/index.mjs'
 import { EvaluationError, openEvaluation } from '../../../packages/evaluation/src/index.mjs'
 import { isFactorySourcePath } from '../../../packages/ofs-loader/src/source-paths.mjs'
@@ -198,6 +200,7 @@ export async function startServer(config = readConfig()) {
     const { definition } = factories.get(factoryId)
     const automation = definition.automations?.find((item) => item.id === id && item.enabled)
     if (!automation) throw new HttpError(404, 'Enabled automation not found')
+    if (isLifecycleOnly(automation)) throw new HttpError(400, 'This automation runs when its lifecycle event fires')
     if (typeof context !== 'string' || context.length > 3000) throw new HttpError(400, 'Automation context must be up to 3,000 characters')
     const prompt = automation.prompt + (context.trim() ? '\n\nTrigger context:\n' + context.trim() : '')
     return threads.create({ title: automation.name.slice(0, 180), prompt,
@@ -432,7 +435,12 @@ export async function startServer(config = readConfig()) {
           ...Object.entries(definition.mcp ?? {}).filter(([profile]) => config.mcp?.has(profile))
             .flatMap(([profile, names]) => names.map((name) => ({ kind: 'mcp', tool: profile + '/' + name }))),
         ]
-        return json(response, 200, { sources: [...(config.eventSources?.keys() ?? [])], tools })
+        const targets = factories.list().map(({ id, name }) => {
+          const definition = factories.get(id).definition
+          return { id, name, blueprints: definition.blueprints.filter(({ internal }) => !internal)
+            .map(({ id, name }) => ({ id, name })), projects: factorySummary(definition, config, id).projects }
+        })
+        return json(response, 200, { sources: [...(config.eventSources?.keys() ?? [])], tools, targets })
       }
       if (automationId && !automationAction && method === 'PUT') {
         const result = await factories.saveAutomation(id, automationId, await readBody(request))
@@ -501,11 +509,31 @@ export async function startServer(config = readConfig()) {
       return writeEvent(response, 'ready', {})
     }
 
-    const match = /^\/api\/v1\/threads\/([\w-]{1,100})(?:\/(gate|cancel|messages|patch|spec|delivery|file))?$/.exec(pathname)
+    const match = /^\/api\/v1\/threads\/([\w-]{1,100})(?:\/(gate|cancel|messages|patch|spec|delivery|file|review))?$/.exec(pathname)
     if (!match) throw new HttpError(404, 'Endpoint not found')
     const [, id, action] = match
     if (method === 'GET' && action === undefined) return json(response, 200, threads.get(id))
     if (method === 'GET' && action === 'spec') return json(response, 200, await threads.spec(id))
+    if (action === 'review') {
+      if (method === 'GET') {
+        const revision = url.searchParams.get('revision')
+        const reviewId = url.searchParams.get('reviewId')
+        if (revision !== null && !/^[1-9]\d{0,2}$/.test(revision)) throw new HttpError(400, 'Invalid artifact revision')
+        return json(response, 200, await threads.getReview(id, { reviewId, revision: revision === null ? undefined : Number(revision) }))
+      }
+      if (method === 'PUT') {
+        const result = threads.editReview(id, await readBody(request, 384 * 1024))
+        store.recordAudit(threads.get(id).factoryId ?? 'default', 'review.edited', 'Operator saved an artifact revision',
+          { threadId: id, reviewId: result.id, revision: result.revision })
+        return json(response, 200, result)
+      }
+      if (method === 'POST') {
+        const result = threads.requestReviewChanges(id, await readBody(request))
+        store.recordAudit(result.factoryId ?? 'default', 'review.changes_requested', 'Operator requested changes at an approval gate',
+          { threadId: id, reviewId: result.review?.id, revision: result.review?.revision })
+        return json(response, 202, result)
+      }
+    }
     if (method === 'GET' && action === 'file') {
       const path = url.searchParams.get('path')
       const text = await threads.deliverable(id, path)
@@ -553,7 +581,7 @@ export async function startServer(config = readConfig()) {
         response.setHeader('Connection', 'close')
         request.resume()
       }
-      if (error instanceof HttpError || error instanceof ProviderCredentialError || error instanceof EvaluationError) {
+      if (error instanceof HttpError || error instanceof ProviderCredentialError || error instanceof EvaluationError || error instanceof ArtifactReviewError) {
         json(response, error.status, { error: error.message })
       } else {
         console.error('Request failed:', error)

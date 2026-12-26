@@ -6,7 +6,7 @@ The runtime SHALL support multiple named provider profiles and resolve each work
 
 #### Scenario: Use local and hosted models in one workflow
 
-- **GIVEN** Astra is assigned to a local OpenAI-compatible profile and Sol is assigned to a hosted profile
+- **GIVEN** Plumb is assigned to a local OpenAI-compatible profile and Rivet is assigned to a hosted profile
 - **WHEN** a workflow runs both roles
 - **THEN** each model request goes to the assigned profile with that role's configured model ID
 

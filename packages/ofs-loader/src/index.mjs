@@ -1,3 +1,4 @@
+import { normalizeLifecycleHooks } from '../../automation/src/lifecycle.mjs';
 import { normalizeMcpBindings } from '../../mcp-tools/src/index.mjs';
 import { normalizeSchedules, normalizePoll } from '../../automation/src/index.mjs';
 import { providerId } from '../../model-providers/src/config.mjs';
@@ -370,6 +371,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     validate(ajv, 'automation', data, file);
     if (data.extends) throw new Error(file + ': shared automation requires a resolver');
     const rule = data['x-blackarc'] ?? {};
+    const lifecycle = normalizeLifecycleHooks(data.triggers ?? [], rule, file);
     const prompt = text.slice(match[0].length).trim();
     const targeted = data.stage ?? data.worker;
     const entryKey = isCanonicalSharedId(entry.name) ? createHash('sha256').update(entry.name).digest('hex').slice(0, 24) : entry.name;
@@ -391,8 +393,12 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
         stages: target ? [{ ...target, parentId: null, to: 'end' }, ...stages.filter((stage) => stage.id !== target.id && descendants.has(stage.id))]
           : [{ id: 'work', worker, name: byWorker.get(worker).name, kind: 'worker', to: 'end', gates: [] }] });
     }
+    if (lifecycle.targetFactory && (!lifecycle.hooks.length || !rule.blueprintId ||
+        data.triggers.some(({ provider }) => provider !== 'processrig') || rule.eventSource || rule.poll || rule.everyMinutes)) {
+      throw new Error(file + ': cross-factory hooks require an explicit workflow and lifecycle triggers only');
+    }
     if (targeted && rule.blueprintId) throw new Error(file + ': choose a core target or an extension blueprint');
-    if (!blueprints.some(({ id }) => id === blueprintId) || !prompt || prompt.length > 8000) {
+    if ((!lifecycle.targetFactory && !blueprints.some(({ id }) => id === blueprintId)) || !prompt || prompt.length > 8000) {
       throw new Error(file + ': invalid automation blueprint or prompt');
     }
     if (rule.everyMinutes !== undefined && (!Number.isInteger(rule.everyMinutes) || rule.everyMinutes < 5 || rule.everyMinutes > 10080)) {
@@ -411,7 +417,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
       }
       return { source, fields };
     });
-    if ((data.triggers ?? []).some(({ provider }) => !['webhook', 'schedule'].includes(provider)) && !source && !poll && !rule.blueprintId) {
+    if ((data.triggers ?? []).some(({ provider }) => !['webhook', 'schedule', 'processrig'].includes(provider)) && !source && !poll && !rule.blueprintId) {
       throw new Error(file + ': configure an event source or tool poll for this trigger provider');
     }
     const baseWorker = byWorker.get(data.worker ?? foremen[0].id);
@@ -424,7 +430,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
       requiredRepos: [...(baseWorker.requiredRepos ?? []), ...(data.requiredRepos ?? []).map((reference) => repositories.lookup(reference, file).key)],
     } : undefined;
     automations.push({ id: entry.name, name: data.displayName ?? entry.name, enabled: data.enabled !== false && rule.enabled !== false,
-      everyMinutes: rule.everyMinutes, schedules, source, poll, projectId: rule.projectId, blueprintId, prompt, webhookTriggers, workerOverride });
+      everyMinutes: rule.everyMinutes, schedules, source, poll, projectId: rule.projectId, blueprintId, prompt, webhookTriggers, workerOverride, ...lifecycle });
   }
   const { scorers, suites } = await loadEvaluation({ manifest, entries, read, parseYaml, isCanonicalSharedId,
     validate: (kind, data, location) => validate(ajv, kind, data, location), workers, blueprints });

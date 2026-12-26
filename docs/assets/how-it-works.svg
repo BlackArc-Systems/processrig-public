@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-labelledby="t d">
+  <title id="t">How a ProcessRig work order moves</title>
+  <desc id="d">Work enters from the composer, a schedule, a webhook, an event feed, or a lifecycle hook. Plumb designs the change as an OpenSpec package. A human approval gate pauses the run; the reviewer can edit the draft, request changes, or approve. Rivet implements the change and runs verification in a network-isolated Docker sandbox. Folio writes the handoff. The result is a Git patch or a draft pull request.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#171b16"/>
+      <stop offset="1" stop-color="#1f2619"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.85" cy="0.1" r="0.7">
+      <stop offset="0" stop-color="#c9f76b" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#c9f76b" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c9f76b"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f5c27e"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "IBM Plex Mono", monospace; }
+      .label { fill: #aeb7a5; font-size: 11px; letter-spacing: 1.6px; }
+      .title { fill: #edf2e7; font-size: 19px; font-weight: 700; }
+      .body { fill: #aeb7a5; font-size: 13px; }
+      .chip { fill: #edf2e7; font-size: 12.5px; }
+      .card { fill: #232820; stroke: #383f32; stroke-width: 1.2; }
+      .flow { stroke: #c9f76b; stroke-width: 2.2; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="460" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="460" rx="22" fill="url(#glow)"/>
+
+  <text x="44" y="56" class="mono label">ONE WORK ORDER, END TO END</text>
+  <text x="44" y="88" class="sans" fill="#edf2e7" font-size="26" font-weight="800">Spec first. Human approved. Verified. Delivered.</text>
+
+  <!-- Intake -->
+  <g transform="translate(44,130)">
+    <rect width="170" height="250" rx="16" class="card"/>
+    <text x="18" y="32" class="mono label">INTAKE</text>
+    <g class="sans chip">
+      <rect x="14" y="50" width="142" height="30" rx="8" fill="#2a3026"/><text x="28" y="70">Composer</text>
+      <rect x="14" y="88" width="142" height="30" rx="8" fill="#2a3026"/><text x="28" y="108">Cron schedule</text>
+      <rect x="14" y="126" width="142" height="30" rx="8" fill="#2a3026"/><text x="28" y="146">Webhook</text>
+      <rect x="14" y="164" width="142" height="30" rx="8" fill="#2a3026"/><text x="28" y="184">Event feed / Jira</text>
+      <rect x="14" y="202" width="142" height="30" rx="8" fill="#2a3026"/><text x="28" y="222">Lifecycle hook</text>
+    </g>
+  </g>
+
+  <!-- Design -->
+  <g transform="translate(262,170)">
+    <rect width="190" height="170" rx="16" class="card"/>
+    <text x="20" y="34" class="mono label">PLUMB · DESIGN</text>
+    <text x="20" y="66" class="sans title">Draft the spec</text>
+    <text x="20" y="96" class="sans body">OpenSpec proposal,</text>
+    <text x="20" y="116" class="sans body">design, tasks, and</text>
+    <text x="20" y="136" class="sans body">requirements</text>
+  </g>
+
+  <!-- Gate -->
+  <g transform="translate(500,170)">
+    <rect width="190" height="170" rx="16" fill="#3c3020" stroke="#f5c27e" stroke-width="1.4"/>
+    <text x="20" y="34" class="mono label" fill="#f5c27e" style="fill:#f5c27e">GATE · YOU</text>
+    <text x="20" y="66" class="sans title">Approve the plan</text>
+    <text x="20" y="96" class="sans body" style="fill:#e9dcc4">Edit the draft, ask</text>
+    <text x="20" y="116" class="sans body" style="fill:#e9dcc4">for changes, or</text>
+    <text x="20" y="136" class="sans body" style="fill:#e9dcc4">approve it</text>
+  </g>
+
+  <!-- Implement -->
+  <g transform="translate(738,170)">
+    <rect width="190" height="170" rx="16" class="card"/>
+    <text x="20" y="34" class="mono label">RIVET · BUILD</text>
+    <text x="20" y="66" class="sans title">Build + verify</text>
+    <text x="20" y="96" class="sans body">Edits an isolated Git</text>
+    <text x="20" y="116" class="sans body">workspace, runs checks</text>
+    <text x="20" y="136" class="sans body">in a no-network sandbox</text>
+  </g>
+
+  <!-- Document + deliver -->
+  <g transform="translate(976,130)">
+    <rect width="180" height="250" rx="16" fill="#c9f76b"/>
+    <text x="20" y="34" class="mono label" style="fill:#3e6523">FOLIO · DELIVER</text>
+    <text x="20" y="66" class="sans title" style="fill:#171c10">Hand it off</text>
+    <g class="sans" font-size="13" fill="#171c10">
+      <rect x="16" y="88" width="148" height="30" rx="8" fill="#171c10" fill-opacity="0.08"/><text x="30" y="108">Handoff notes</text>
+      <rect x="16" y="126" width="148" height="30" rx="8" fill="#171c10" fill-opacity="0.08"/><text x="30" y="146">Git patch</text>
+      <rect x="16" y="164" width="148" height="30" rx="8" fill="#171c10" fill-opacity="0.08"/><text x="30" y="184">Draft pull request</text>
+      <rect x="16" y="202" width="148" height="30" rx="8" fill="#171c10" fill-opacity="0.08"/><text x="30" y="222">Full trace</text>
+    </g>
+  </g>
+
+  <!-- arrows -->
+  <path d="M214,255 L258,255" class="flow" marker-end="url(#arrow)"/>
+  <path d="M452,255 L496,255" class="flow" marker-end="url(#arrow)"/>
+  <path d="M690,255 L734,255" class="flow" marker-end="url(#arrow)"/>
+  <path d="M928,255 L972,255" class="flow" marker-end="url(#arrow)"/>
+
+  <!-- request changes loop -->
+  <path d="M595,340 C595,392 357,392 357,344" stroke="#f5c27e" stroke-width="2" stroke-dasharray="6 6" fill="none" marker-end="url(#arrowMuted)"/>
+  <text x="476" y="410" text-anchor="middle" class="sans" font-size="13" fill="#f5c27e">Request changes · new revision</text>
+
+  <text x="44" y="432" class="mono" font-size="11" fill="#6b7360">Every stage, tool call, gate decision, and revision is recorded in the thread.</text>
+</svg>

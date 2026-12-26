@@ -67,7 +67,7 @@ export function applyGateDecision(definition, blueprintId, state, decision) {
   return queueGates(updated, stage, index + 1);
 }
 
-export async function settleState(definition, blueprintId, initial, judge) {
+export async function settleState(definition, blueprintId, initial, judge, onScope) {
   const blueprint = getBlueprint(definition, blueprintId);
   let state = initial;
   while (state.status === 'routing') {
@@ -103,6 +103,7 @@ export async function settleState(definition, blueprintId, initial, judge) {
       const frame = state.scopes.at(-1);
       if (frame?.id !== scope.id) throw new Error('Workflow left a scope out of order');
       const output = state.history.slice(frame.offset).map((item) => item.stageId + ': ' + item.output.slice(0, 1500)).join('\n\n').slice(0, 16000);
+      onScope?.('scope.completed', scope);
       state = queueGates({
         ...state, scopes: state.scopes.slice(0, -1),
         history: [...state.history, { stageId: scope.id, worker: scope.worker, output, decisions: [] }],
@@ -112,6 +113,7 @@ export async function settleState(definition, blueprintId, initial, judge) {
     const stage = getStage(blueprint, target);
     if (stage.parallel) return { ...state, status: 'parallel', stageId: target, pending: null };
     if (stage.kind !== 'scope') return { ...state, status: 'ready', stageId: target, pending: null };
+    onScope?.('scope.started', stage);
     state = transition({
       ...state, scopes: [...(state.scopes ?? []), { id: stage.id, offset: state.history.length }],
     }, stage.start, stage.id);

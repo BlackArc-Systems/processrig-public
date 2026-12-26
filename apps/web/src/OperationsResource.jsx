@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowUpRight, Cable, CircleAlert, Copy, FileCode2, GitBranch, Layers3, RefreshCw, Server, ShieldCheck, Workflow } from "lucide-react";
+import { ArrowUpRight, Cable, CircleAlert, Copy, FileCode2, GitBranch, Layers3, RefreshCw, Server, ShieldCheck, Waypoints, Workflow } from "lucide-react";
 import { request } from "./client";
 import "./operations-pages.css";
 
@@ -112,6 +112,9 @@ export function StageResources({ factory }) {
   const workflow = workflows.find(item => item.id === workflowId) || workflows[0];
   const stage = workflow?.stages.find(item => item.id === selected) || workflow?.stages[0];
   const stageNames = new Map(workflow?.stages.map(item => [item.id, item.name || item.id]));
+  const hook = stage && new URLSearchParams({ view: "automation", hookStage: stage.id, hookBlueprint: workflow.id,
+    hookEvent: stage.parallel ? "parallel.completed" : stage.kind === "scope" ? "scope.completed"
+      : workflow.stages.some(item => item.id === stage.parentId && item.parallel) ? "branch.completed" : "stage.completed" });
   return <section className="panel ops-card">
     <div className="ops-heading"><h2>Stages</h2><a className="secondary" href="#/blueprint"><GitBranch size={15}/> View workflow</a></div>
     {workflows.length > 1 && <label className="ops-compact-field">Workflow<select value={workflow.id} onChange={event => { choose(event.target.value); select(null); }}>
@@ -121,7 +124,10 @@ export function StageResources({ factory }) {
       <StagesList factory={factory} workflow={workflow} selected={stage.id} onSelect={select}/>
       <article className="ops-resource">
         <div className="ops-heading"><div><h3>{stage.name || stage.id}</h3><p><code>{stage.id}</code> · {stage.parallel ? "Parallel scope" : stage.kind === "scope" ? "Nested scope" : "Worker stage"}</p></div>
-          {factory.editable && <a className="primary" href={stageEditorLink(stage.id)}><Workflow size={15}/> Edit stage</a>}
+          {factory.editable && <div className="schedule-actions">
+            <a className="secondary" href={"#/factory?" + hook}><Waypoints size={15}/> Add hook</a>
+            <a className="primary" href={stageEditorLink(stage.id)}><Workflow size={15}/> Edit stage</a>
+          </div>}
         </div>
         {stage.description && <p>{stage.description}</p>}
         <dl className="ops-facts">

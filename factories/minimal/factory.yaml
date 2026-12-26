@@ -6,15 +6,15 @@ workerDefaults:
   model: auto
 x-blackarc:
   specDriven: true
-  standaloneWorkers: [astra, sol, luna]
+  standaloneWorkers: [plumb, rivet, folio]
 blueprint:
-  worker: astra
+  worker: plumb
   start:
     to: research
   stages:
     research:
       displayName: Design the change
-      worker: astra
+      worker: plumb
       prompt: { file: stages/research.md }
       outputs: An OpenSpec proposal, design, task list, and requirements with scenarios.
       gates:
@@ -24,13 +24,13 @@ blueprint:
       to: implement
     implement:
       displayName: Implement the change
-      worker: sol
+      worker: rivet
       prompt: { file: stages/implement.md }
       outputs: Implementation details and verification evidence.
       to: document
     document:
       displayName: Document the change
-      worker: luna
+      worker: folio
       prompt: { file: stages/document.md }
       outputs: A handoff with behavior, verification, and open items.
       to: end

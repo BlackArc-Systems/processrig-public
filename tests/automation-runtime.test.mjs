@@ -58,7 +58,7 @@ test('tool schedules create one thread per event across repeated polls and proce
   const path = '/factories/scheduled/automations/jira-fixture'
   assert.equal((await call(path, {
     revision, name: 'Ticket checks', prompt: 'Summarize the matched issue alongside the task policy.',
-    cron: '* * * * *', timezone: 'UTC', enabled: true, blueprintId: 'luna',
+    cron: '* * * * *', timezone: 'UTC', enabled: true, blueprintId: 'folio',
     poll: { kind: 'http', tool: 'tickets', itemsPath: 'issues', idPath: 'key' },
   }, 'PUT')).status, 200)
   const first = (await call(path + '/run', {})).payload

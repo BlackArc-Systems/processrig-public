@@ -13,6 +13,7 @@ import "@fontsource-variable/geist";
 import "@fontsource/ibm-plex-mono/latin-400.css";
 import "./style.css";
 import BlueprintView from "./BlueprintView";
+import ArtifactReview, { DeliverablePreview } from "./ArtifactReview";
 import { request, threadPath, patchUrl } from "./client";
 
 const pages = [
@@ -33,12 +34,12 @@ const RunnerResources = React.lazy(() => import("./OperationsResource").then(mod
 const WebhookResources = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.WebhookResources })));
 const GovernancePolicy = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.GovernancePolicy })));
 const GovernanceAudit = React.lazy(() => import("./OperationsResource").then(module => ({ default: module.GovernanceAudit })));
-const labels = { waiting: "Needs approval", running: "Running", queued: "Queued", completed: "Completed",
+const labels = { waiting: "Needs approval", "hook-wait": "Waiting for hook", running: "Running", queued: "Queued", completed: "Completed",
   rejected: "Rejected", failed: "Failed", canceled: "Canceled" };
 const roles = {
-  astra: { icon: Compass, title: "Design & strategy" },
-  sol: { icon: Code2, title: "Code & research" },
-  luna: { icon: PenLine, title: "Writing & documentation" },
+  plumb: { icon: Compass, title: "Design & strategy" },
+  rivet: { icon: Code2, title: "Code & research" },
+  folio: { icon: PenLine, title: "Writing & documentation" },
 };
 const sample = "Add CSV export to activity reports. Define the expected columns, empty states, and acceptance checks.";
 const platformKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -46,8 +47,10 @@ const href = (id, chat = false) => (chat ? "#/chat/" : "#/threads/") + id;
 const threadsHref = (filter) => "#/threads?view=" + encodeURIComponent(filter);
 const chatHref = (worker) => "#/chat?view=" + encodeURIComponent(worker);
 const date = (value) => new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const running = (thread) => ["running", "queued"].includes(thread.status);
+const running = (thread) => ["running", "queued", "hook-wait"].includes(thread.status);
 const attention = (thread) => ["waiting", "failed"].includes(thread.status);
+const deliverableUrl = (id, path) => "/api/v1" + threadPath(id) + "/file?path=" + encodeURIComponent(path);
+const deliverableName = (path) => path.replace(/^deliverables\//, "");
 
 function Mark() {
   return <span className="mark" aria-hidden="true"><span/><span/><span/></span>;
@@ -326,7 +329,7 @@ function SectionNav({ page, label, sections, current }) {
   </nav>;
 }
 
-function Factory({ factory, activate, refresh, view, file, stage }) {
+function Factory({ factory, activate, refresh, view, file, stage, hook }) {
   const section = factorySections.some(([id]) => id === view) ? view : "source";
   return <><div className="page-heading"><div><h1>Factory Studio</h1><p>{factory.name}</p></div></div>
     <SectionNav page="factory" label="Factory Studio sections" sections={factorySections} current={section}/>
@@ -339,7 +342,7 @@ function Factory({ factory, activate, refresh, view, file, stage }) {
     <React.Suspense fallback={<p role="status">Loading factory configuration…</p>}>
       {section === "models" && <ModelProviders key={factory.id} factory={factory} onChanged={refresh}/>}
       {section === "imports" && <SharedImports key={factory.id} factory={factory} onChanged={refresh}/>}
-      {["automation", "tools"].includes(section) && <FactoryResources key={factory.id} factory={factory} view={section}
+      {["automation", "tools"].includes(section) && <FactoryResources key={factory.id} factory={factory} view={section} hook={hook}
         onChanged={refresh} onRun={(id) => { location.hash = href(id); }}/>}
       {section === "stages" && <StageResources key={factory.id} factory={factory}/>}
       {section === "runners" && <RunnerResources factory={factory}/>}
@@ -434,6 +437,7 @@ function Artifact({ endpoint, patch }) {
 
 function Inspector({ factory, thread, blueprint, open }) {
   const delivery = thread.artifact?.delivery;
+  const priorReviews = (thread.reviewHistory || []).filter(item => item.id !== thread.review?.id);
   const modelEvents = thread.events.filter((event) => event.type === "model.finished");
   const usage = modelEvents.reduce((sum, event) => sum + (Number(event.data?.inputTokens) || 0) + (Number(event.data?.outputTokens) || 0), 0);
   return <aside className="thread-inspector">
@@ -448,11 +452,17 @@ function Inspector({ factory, thread, blueprint, open }) {
         return <li key={stage.id}><WorkerIcon id={stage.worker} size={15}/><span><strong>{stage.name}</strong><small>{factory.workers.find((worker) => worker.id === stage.worker)?.name || stage.worker}</small></span>{state === "completed" ? <Check size={15}/> : state && <Status status={state}/>}</li>;
       })}</ol>
     </section>
-    {(thread.hasSpec || thread.artifact?.changed) && <section className="panel configuration"><div className="section-heading"><h2>Artifacts</h2><Files size={16}/></div>
+    {(thread.review || priorReviews.length > 0 || thread.hasSpec || thread.artifact?.changed || thread.artifact?.files?.length > 0) && <section className="panel configuration"><div className="section-heading"><h2>Artifacts</h2><Files size={16}/></div>
+      {thread.review && <button className="artifact-link" onClick={() => open("review", thread.review.id)}><Files size={16}/>Review history · v{thread.review.revision} <ChevronRight size={15}/></button>}
+      {priorReviews.map(item => <button className="artifact-link" key={item.id} onClick={() => open("review", item.id)}><Files size={16}/>
+        <span>{blueprint?.stages.find(stage => stage.id === item.stageId)?.name || item.stageId} · {item.gateId} · v{item.revision}</span><ChevronRight size={15}/></button>)}
       {thread.hasSpec && <button className="artifact-link" onClick={() => open("spec")}><Files size={16}/>OpenSpec change <ChevronRight size={15}/></button>}
       {thread.artifact?.changed && <button className="artifact-link" onClick={() => open("patch")}><FileDiff size={16}/>Git patch <ChevronRight size={15}/></button>}
-      {thread.artifact?.files?.map(({ path }) => <a className="artifact-link" key={path} download
-        href={"/api/v1" + threadPath(thread.id) + "/file?path=" + encodeURIComponent(path)}><ArrowDownToLine size={16}/>{path.slice("deliverables/".length)}</a>)}
+      {thread.artifact?.files?.map(({ path }) => <div className="ar-deliverable-row" key={path}>
+        <button className="artifact-link" onClick={() => open("deliverable", path)}><Files size={16}/>{deliverableName(path)}<ChevronRight size={15}/></button>
+        <a className="icon-button" href={deliverableUrl(thread.id, path)} aria-label={"Download " + deliverableName(path)}
+          title={"Download " + deliverableName(path)} download><ArrowDownToLine size={16}/></a>
+      </div>)}
       {delivery?.pull && <a className="artifact-link" href={delivery.pull.url} target="_blank" rel="noreferrer"><ArrowUpRight size={16}/>Draft pull request #{delivery.pull.number}</a>}
       {["available","failed"].includes(delivery?.status) && <button className="artifact-link" onClick={() => open("delivery")}><GitBranch size={16}/>{delivery.status === "failed" ? "Retry GitHub delivery" : "Publish draft pull request"}</button>}
       {["queued","running"].includes(delivery?.status) && <p>GitHub delivery {delivery.status}…</p>}
@@ -467,6 +477,8 @@ function Trace({ events }) {
     ["tools", "Tools", (event) => event.type.startsWith("tool")],
     ["checks", "Verification", (event) => event.data?.name === "verify"],
     ["models", "Model & routing", (event) => /^(model|routing)\./.test(event.type)],
+    ["review", "Review", (event) => /^(review|gate)\./.test(event.type)],
+    ["hooks", "Hooks", (event) => event.type.startsWith("hook.")],
   ];
   const items = events.filter(categories.find(([id]) => id === filter)[2]);
   return <div className="trace-view">
@@ -480,6 +492,8 @@ function Trace({ events }) {
     <div><span className={"trace-icon " + (event.data?.ok === false ? "error" : "")}>{event.type.startsWith("tool") ? <Terminal size={15}/> : (event.type.startsWith("model") || event.type.startsWith("routing")) ? <Sparkles size={15}/> : <Activity size={15}/>}</span>
       <div><strong>{event.message}</strong><small>{event.stageId || "Thread"} · {date(event.time)}{event.data?.durationMs != null && " · " + event.data.durationMs + " ms"}{event.data?.provider && " · " + event.data.provider}{event.data?.model && " · " + event.data.model}</small></div></div>
     {event.data?.note && <p>{event.data.note}</p>}
+    {event.type === "hook.dispatched" && <p><a href={href(event.data.childId)}>Open triggered run</a></p>}
+    {event.type === "hook.dispatch_failed" && <p>{event.data.reason}</p>}
     {event.type === "routing.finished" && event.data?.ok && <p>{event.data.selected === null ? "No matching condition" :
       event.data.condition || "Matched option " + (event.data.selected + 1)}{event.data.simulated && " · Demo"}</p>}
     {event.data?.exitCode != null && <details><summary>Exit code {event.data.exitCode}</summary><pre>{[event.data.command, event.data.stdout, event.data.stderr].filter(Boolean).join("\n\n")}</pre></details>}
@@ -494,6 +508,21 @@ function Message({ worker, name, time, children }) {
   </article>;
 }
 
+function ReviewFeedback({ thread }) {
+  const isCurrent = event => !event.data?.reviewId || event.data.reviewId === thread.review?.id;
+  const feedback = thread.events.findLast(event => event.type === "review.changes_requested" && isCurrent(event));
+  if (!feedback) return null;
+  const result = thread.events.findLast(event => /^review\.(revised|failed)$/.test(event.type) && isCurrent(event));
+  const failed = result?.type === "review.failed" && result.id > feedback.id;
+  const title = thread.review?.pending ? "Changes requested" : failed ? "Revision failed" : result?.id > feedback.id ? "Draft revised" : "Changes requested";
+  return <div className="ar-review-feedback" role={failed ? "alert" : "status"}>
+    <strong>{title}</strong>
+    {feedback.data?.note && <p>{feedback.data.note}</p>}
+    {thread.review?.pending && <small>The worker is preparing the next revision.</small>}
+    {failed && result.message && <small>{result.message}</small>}
+  </div>;
+}
+
 function ThreadDetail({ thread, factory, busy, act, open }) {
   const [tab, setTab] = useState("Conversation");
   const [inspect, setInspect] = useState(!thread.conversational);
@@ -503,6 +532,7 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
   const gate = useRef(null);
   const blueprint = thread.blueprint || factory.blueprints.find((item) => item.id === thread.blueprintId);
   const path = threadPath(thread.id);
+  const review = thread.review;
   const workerName = (id) => factory.workers.find((item) => item.id === id)?.name || id;
   const stage = blueprint?.stages.find((item) => item.id === thread.stageId);
   useEffect(() => {
@@ -519,6 +549,10 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
   }
   async function decide(decision) {
     if (await act(path + "/gate", { gateId: thread.gate.id, instance: thread.gate.instance, decision, note })) setNote("");
+  }
+  async function requestChanges() {
+    if (!review?.canRequestChanges || !note.trim()) return;
+    if (await act(path + "/review", { id: review.id, revision: review.revision, note: note.trim() })) setNote("");
   }
   return <div className="detail">
     <a href={thread.conversational ? chatHref(thread.blueprintId) : "#/threads"} className="back"><ArrowLeft size={15}/> {thread.conversational ? "Worker Chat" : "All threads"}</a>
@@ -545,13 +579,27 @@ function ThreadDetail({ thread, factory, busy, act, open }) {
           </React.Fragment>)}
           {thread.conversational && thread.messages?.length > 0 && thread.messages.length >= thread.outputs.length &&
             <Message name="You" time={thread.messages.at(-1).time}><div className="user-text">{thread.messages.at(-1).text}</div></Message>}
-          {running(thread) && <div className="working" role="status"><span className="live-dot"/>{thread.status === "queued" ? "Queued for a worker" : stage ? workerName(stage.worker) + " is working…" : "Exporting patch…"}</div>}
+          {thread.hookParent && <p className="hook-parent"><a href={href(thread.hookParent.id)}>Open parent run</a></p>}
+          {thread.hookWait && <div className="working hook-waiting" role="status"><span className="live-dot"/><div>
+            <strong>Waiting for required hooks</strong>
+            {thread.hookWait.children.map(({ id, name }) => <a key={id} href={href(id)}>{name}</a>)}
+          </div></div>}
+          {running(thread) && !thread.hookWait && <div className="working" role="status"><span className="live-dot"/>{thread.status === "queued" ? "Queued for a worker" : stage ? workerName(stage.worker) + " is working…" : "Exporting patch…"}</div>}
+          <ReviewFeedback thread={thread}/>
           {thread.status === "failed" && <div className="error" role="alert"><CircleAlert size={17}/>{thread.events.at(-1)?.message}</div>}
           {thread.gate && <section className="gate-box" ref={gate} tabIndex={-1} aria-label="Approval required">
             <span className="eyebrow"><Diamond size={14}/> APPROVAL REQUIRED</span><h2>{thread.gate.prompt}</h2>
-            {thread.hasSpec && <button className="secondary" onClick={() => open("spec")}><Files size={16}/> Review OpenSpec change</button>}
+            <div className="ar-draft-action">
+              <button className="secondary" onClick={() => open("review", review?.id)}><Files size={16}/> Review draft</button>
+              {review && <small className="ar-revision-label">Latest revision · v{review.revision}</small>}
+            </div>
             <label><span className="sr-only">Approval note</span><textarea placeholder="Add a decision note (optional)" value={note} onChange={(event) => setNote(event.target.value)} maxLength={4000} rows={2}/></label>
-            <div className="gate-actions"><button className="secondary" disabled={busy} onClick={() => decide("reject")}>Reject</button><button className="primary" disabled={busy} onClick={() => decide("approve")}><Check size={16}/> Approve</button></div>
+            {review?.canRequestChanges && <small>Add a note describing what the worker should revise.</small>}
+            <div className="gate-actions">
+              <button className="secondary" disabled={busy || review?.pending} onClick={() => decide("reject")}>Reject</button>
+              {review?.canRequestChanges && <button className="secondary" disabled={busy || !note.trim()} onClick={requestChanges}>Request changes</button>}
+              <button className="primary" disabled={busy || review?.pending} onClick={() => decide("approve")}><Check size={16}/> Approve</button>
+            </div>
           </section>}
         </div>}
         {thread.conversational && thread.status === "completed" && tab === "Conversation" && <form className="reply" onSubmit={reply}>
@@ -624,6 +672,7 @@ function App() {
   const [snapshot, setSnapshot] = useState(null);
   const [locked, setLocked] = useState(false);
   const [modal, setModal] = useState(null);
+  const [reviewDirty, setReviewDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [failure, setFailure] = useState("");
@@ -642,7 +691,11 @@ function App() {
     if (path) location.hash = "#/inbox";
   }
   const scope = (endpoint, id = factoryId) => endpoint + "?factory=" + encodeURIComponent(id);
-  const close = () => { setModal(null); setError(""); };
+  const close = () => { setModal(null); setError(""); setReviewDirty(false); };
+  const closeDialog = () => {
+    if (modal?.type === "review" && reviewDirty && !window.confirm("Discard unsaved review edits?")) return;
+    close();
+  };
   const lock = () => { close(); setSnapshot(null); setLocked(true); };
   useEffect(() => { document.documentElement.dataset.theme = localStorage.theme = light ? "light" : "dark"; }, [light]);
   useEffect(() => {
@@ -652,7 +705,7 @@ function App() {
   }, []);
   useEffect(() => {
     function hotkey(event) {
-      if (locked || !snapshot) return;
+      if (locked || !snapshot || (modal?.type === "review" && reviewDirty)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setModal({ type: "search" });
@@ -661,7 +714,7 @@ function App() {
     }
     window.addEventListener("keydown", hotkey);
     return () => window.removeEventListener("keydown", hotkey);
-  }, [locked, Boolean(snapshot), modal]);
+  }, [locked, Boolean(snapshot), modal, reviewDirty]);
   useEffect(() => {
     if (locked) return;
     let stale = false, delay, pending = false, again = false;
@@ -711,6 +764,7 @@ function App() {
       return true;
     } catch (failure) {
       if (failure.status === 401 && !locked) lock();
+      else if (failure.status === 409 && path) refresh((value) => value + 1);
       setError(failure.message);
       return false;
     } finally { setBusy(false); }
@@ -766,8 +820,10 @@ function App() {
         {failure && <div className="error" role="alert"><CircleAlert size={17}/>{failure}<button className="secondary" onClick={() => refresh((value) => value + 1)}>Retry</button></div>}
         {!modal && errorBanner}
         {!factory || factory.id !== factoryId || snapshot.path !== path ? (!failure && <p className="loading" role="status">Loading workspace…</p>) : thread ?
-          <ThreadDetail key={thread.id} thread={thread} factory={factory} act={act} busy={busy} open={(type) => setModal({ type })}/> :
+          <ThreadDetail key={thread.id} thread={thread} factory={factory} act={act} busy={busy} open={(type, asset) => { setError(""); setModal({ type, asset }); }}/> :
           activePage === "factory" ? <Factory factory={factory} view={view} file={params.get("file")} stage={params.get("stage")} activate={activate}
+            hook={params.has("hookStage") ? { event: params.get("hookEvent"),
+              filter: { stage: params.get("hookStage"), blueprint: params.get("hookBlueprint") } } : null}
             refresh={() => refresh((value) => value + 1)}/> :
           activePage === "evaluation" ? <EvaluationPage factory={factory} threads={threads} view={view}/> :
           activePage === "governance" ? <GovernancePage factory={factory} view={view}/> :
@@ -778,13 +834,17 @@ function App() {
           <Overview key={factory.id} factory={factory} threads={runs} create={create} busy={busy}/>}
       </main>
     </div>
-    {modal && factory && <Dialog key={modal.type} kind={modal.type} title={{ new: isNewChat ? "New conversation" : "New thread", search: "Quick search", spec: "OpenSpec change", patch: "Git patch", cancel: "Cancel thread", delivery: "Publish draft pull request" }[modal.type]} onClose={close}>
+    {modal && factory && <Dialog key={modal.type + (modal.asset || "")} kind={modal.type} title={{ new: isNewChat ? "New conversation" : "New thread", search: "Quick search", spec: "OpenSpec change", patch: "Git patch", review: "Draft review", deliverable: "Deliverable preview", cancel: "Cancel thread", delivery: "Publish draft pull request" }[modal.type]} onClose={closeDialog}>
       {modal.type === "new" && (composerBlueprints.length ?
         <Composer factory={factory} blueprints={composerBlueprints} initial={{ blueprintId: modal.blueprintId, prompt: modal.prompt, focus: true }} create={create} busy={busy}/> :
         <p>Add a workflow in <a href="#/factory">Factory Studio</a> to start a run.</p>)}
       {modal.type === "search" && <Palette factory={factory} threads={threads} start={start} close={close}/>}
       {modal.type === "spec" && <Artifact endpoint={path + "/spec"}/>}
       {modal.type === "patch" && <Artifact endpoint={patchUrl(thread.id)} patch/>}
+      {modal.type === "review" && <ArtifactReview endpoint={path + "/review"} reviewId={modal.asset} summary={thread?.review}
+        onUpdated={() => refresh((value) => value + 1)} onDirtyChange={setReviewDirty} renderMarkdown={(text) => <RichText>{text}</RichText>}/>}
+      {modal.type === "deliverable" && thread && <DeliverablePreview endpoint={deliverableUrl(thread.id, modal.asset)} path={deliverableName(modal.asset)}
+        renderMarkdown={(text) => <RichText>{text}</RichText>}/>}
       {modal.type === "cancel" && <><p>Stop this run? Its conversation and activity will remain available.</p><button className="danger" disabled={busy} onClick={() => act(path + "/cancel", {})}>Cancel thread</button></>}
       {modal.type === "delivery" && <><p>Publish the completed patch as a draft pull request to <strong>{thread.artifact.delivery.repo}</strong>.</p>
         {thread.artifact.delivery.error && <p className="error">{thread.artifact.delivery.error}</p>}

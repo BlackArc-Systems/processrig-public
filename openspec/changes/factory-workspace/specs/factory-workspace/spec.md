@@ -17,11 +17,11 @@ The system SHALL serve the operator workspace and execute work using the configu
 
 ### Requirement: Spec-driven handoff
 
-The built-in coding workflow SHALL present the proposed OpenSpec artifacts for review and require operator approval before Sol implements the change.
+The built-in coding workflow SHALL present the proposed OpenSpec artifacts for review and require operator approval before Rivet implements the change.
 
 #### Scenario: Review before implementation
 
-- **WHEN** Astra finishes preparing a proposal, design, tasks and requirement delta
+- **WHEN** Plumb finishes preparing a proposal, design, tasks and requirement delta
 - **THEN** the operator can inspect the artifacts and approve or reject the plan
 
 #### Scenario: Reject a plan

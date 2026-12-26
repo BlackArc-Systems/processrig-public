@@ -1,3 +1,4 @@
+import { isLifecycleOnly } from '../../../../packages/automation/src/lifecycle.mjs'
 import { nextSchedule, scheduleSlot } from '../../../../packages/automation/src/index.mjs'
 import { mapEvents, pollEventSource } from '../../../../packages/event-sources/src/index.mjs'
 import { bindHttpTools } from '../../../../packages/http-tools/src/index.mjs'
@@ -123,6 +124,9 @@ export function createAutomationScheduler({ config, factories, store, threads, p
     })),
     async run(factoryId, id) {
       const rule = find(factoryId, id)
+      if (rule.targetFactory || isLifecycleOnly(rule)) {
+        throw new HttpError(400, 'This automation runs when its lifecycle event fires')
+      }
       return rule.source || rule.poll ? poll(factoryId, rule)
         : { threads: [run(factoryId, rule)], matched: 1, created: 1 }
     },

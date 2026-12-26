@@ -18,7 +18,7 @@ export function builtinCredentialTemplates() {
     id, type, label, defaultModel, models: [defaultModel], baseUrl: types[type].baseUrl, maxOutputTokens: 16_384,
   }))
 }
-const roles = ['astra', 'sol', 'luna']
+const legacyRoles = { plumb: 'astra', rivet: 'sol', folio: 'luna' }
 const fingerprint = (profile) => createHash('sha256').update(JSON.stringify([profile.type, profile.baseUrl])).digest('hex')
 
 function endpoint(value) {
@@ -81,9 +81,13 @@ export function readModels(env) {
   }
   const defaultProvider = env.BSF_DEFAULT_PROVIDER || (profiles.has('legacy') ? 'legacy' : profiles.keys().next().value)
   if (defaultProvider && !profiles.has(defaultProvider)) throw new Error('Unknown BSF_DEFAULT_PROVIDER')
-  const roleModels = Object.fromEntries(roles.map((role) => [role, env['BSF_MODEL_' + role.toUpperCase()]]))
-  const roleProviders = Object.fromEntries(roles.map((role) => [role, env['BSF_PROVIDER_' + role.toUpperCase()]]))
-  for (const role of roles) {
+  const roleSettings = (prefix) => Object.fromEntries(Object.entries(legacyRoles).flatMap(([role, legacy]) => {
+    const legacyValue = env[prefix + legacy.toUpperCase()]
+    return [[role, env[prefix + role.toUpperCase()] || legacyValue], [legacy, legacyValue]]
+  }))
+  const roleModels = roleSettings('BSF_MODEL_')
+  const roleProviders = roleSettings('BSF_PROVIDER_')
+  for (const role of Object.keys(roleModels)) {
     if (roleProviders[role] && !profiles.has(roleProviders[role])) throw new Error('Unknown provider configured for ' + role)
     if (roleModels[role] && !validModelId(roleModels[role])) throw new Error('Invalid role model configured for ' + role)
   }

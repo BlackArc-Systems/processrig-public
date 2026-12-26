@@ -1,6 +1,6 @@
 name: Release notes
 description: Evaluate evidence-backed writing from a supplied brief.
-worker: luna
+worker: folio
 configurations:
   - name: Baseline
 tasks:

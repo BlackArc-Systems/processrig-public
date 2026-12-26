@@ -1,3 +1,5 @@
+import { joinEvents, lifecycleEvents } from '../../../../packages/automation/src/lifecycle.mjs'
+import { matchLifecycleJobs } from './lifecycle-hooks.mjs'
 import { runParallel } from './parallel.mjs'
 import { pinModel, resolveModel } from '../../../../packages/model-providers/src/config.mjs'
 import { networkAllows, runtimeDenial } from '../../../../packages/factory-policy/src/index.mjs'
@@ -5,13 +7,14 @@ import { repositoryPlan } from '../../../../packages/factory-policy/src/reposito
 import { loadHookPolicies } from '../../../../packages/factory-policy/src/hooks.mjs'
 import { deliverPullRequest } from '../../../../packages/github-delivery/src/index.mjs'
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { applyGateDecision, applyParallelResult, applyWorkerResult, initialState, settleState } from '../../../../packages/engine/src/index.mjs'
 import { changeDirectory, demoSpec, readSpec } from '../../../../packages/engine/src/openspec.mjs'
 import { judgeWorkflow, runWorker } from '../../../../packages/harness-api/src/index.mjs'
 import { attachmentPath, exportPatch, listDeliverables, prepareAttachedWorkspace, prepareWorkspace, readTrackedFile, useWorkspaceTool, workspacePath } from '../../../../packages/sandbox/src/index.mjs'
+import { appendArtifactRevision, collectReviewFiles, createArtifactReview, readArtifactReview, summarizeArtifactReview } from './artifact-review.mjs'
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -28,14 +31,38 @@ function inputText(value, name, max, optional = false) {
   return value.trim()
 }
 
+function gateKey(state) {
+  return state.gate && [state.stageId, state.history.length, state.gateIndex ?? 0].join(':')
+}
+
+function activeReview(thread) {
+  return thread.artifactReviews?.findLast((review) => review.gateKey === gateKey(thread.state))
+}
+
+function reviewAccess(thread, review) {
+  const current = thread.status === 'waiting' && activeReview(thread)?.id === review.id
+  return { canEdit: current && Boolean(review.versions.at(-1).files.length), canRequestChanges: current }
+}
+
 function publicThread(thread, detail = false) {
-  const { state, definition, specDocuments, modelSelection, automationKey, eventContext, attachments = [], ...result } = thread
+  const { state, definition, specDocuments, modelSelection, automationKey, eventContext,
+    artifactReviews, reviewRequest, reviewToApply, hookHold, hookLineage, hookRootId, hookResults, attachments = [], ...result } = thread
   const blueprint = definition.blueprints.find((item) => item.id === thread.blueprintId)
   result.conversational = blueprint?.conversational ?? definition.workers.some((worker) => worker.id === thread.blueprintId)
+  if (hookHold) {
+    result.gate = null
+    result.artifact = null
+    result.hookWait = { pending: hookHold.pending.length, children: hookHold.children }
+  }
   result.hasSpec = Boolean(specDocuments?.length)
   if (!detail) return result
+  const review = activeReview(thread) ?? artifactReviews?.at(-1)
   return {
     ...result,
+    review: review && { ...summarizeArtifactReview(review, reviewAccess(thread, review)), pending: Boolean(reviewRequest) },
+    reviewHistory: artifactReviews?.map(({ id, stageId, gateId, versions }) => ({
+      id, stageId, gateId, revision: versions.at(-1).revision,
+    })),
     blueprint,
     models: Object.fromEntries(Object.entries(modelSelection ?? {}).map(([worker, { provider, model }]) => [worker, { provider, model }])),
     attachments: attachments.map(({ name, text }) => ({ name, size: Buffer.byteLength(text) })),
@@ -50,27 +77,139 @@ export function createThreads(config, factories, store) {
   const tasks = new Set()
   let stopping = false
   let deliveryController
+  let pumpScheduled = false
 
-  function save(thread, type, message, data) {
-    const saved = store.save(thread, type, message, data)
+  function requestPump() {
+    if (stopping || pumpScheduled) return
+    pumpScheduled = true
+    setImmediate(() => {
+      pumpScheduled = false
+      pump()
+    })
+  }
+
+  function save(thread, type, message, data, finishedJob) {
+    const jobs = Object.hasOwn(lifecycleEvents, type) && thread.definition.automations?.some(({ enabled, hooks }) => enabled && hooks?.length)
+      ? matchLifecycleJobs(thread, type, data, store.jobCount(thread.id)) : []
+    const blocking = jobs.filter(({ rule }) => rule.waitForCompletion)
+    const next = blocking.length && joinEvents.includes(type) ? {
+      ...thread, status: 'hook-wait', hookHold: { status: thread.status, pending: blocking.map(({ rule }) => rule.id), children: [] },
+    } : thread
+    const saved = store.save(next, type, message, data, jobs, finishedJob)
     changes.emit('change', { id: saved.id, status: saved.status })
+    if (jobs.length || saved.hookParent && ['completed', 'failed', 'canceled', 'rejected'].includes(saved.status)) requestPump()
     return saved
   }
 
+  function announceState(thread) {
+    if (thread.status === 'waiting') {
+      const worker = thread.state.history.at(-1)?.worker
+      save(thread, 'gate.opened', thread.gate.prompt, { gateId: thread.gate.id, worker })
+    }
+    if (thread.status === 'completed') save(thread, 'thread.completed', 'Workflow completed')
+  }
+
+  function processHooks() {
+    const jobs = store.pendingJobs()
+    for (const job of jobs) {
+      const { id, parentId, rule, event, output, lineage, fence } = job
+      const parent = store.get(parentId)
+      const rootId = parent.hookRootId ?? parent.id
+      const factoryId = rule.targetFactory ?? parent.factoryId
+      const data = { automationId: rule.id, context: event, factoryId }
+      let child
+      let reason
+      const canceled = rule.waitForCompletion && parent.status !== 'hook-wait'
+      try {
+        if (canceled) throw new HttpError(409, 'The parent is no longer waiting for this hook.')
+        child = store.byAutomation(id)
+        if (!child) {
+          if (fence || store.hookTreeSize(rootId) >= 64) throw new HttpError(429, 'The run reached its hook dispatch limit.')
+          const definition = factoryId === parent.factoryId ? parent.definition : factories.get(factoryId).definition
+          child = create({ title: rule.name.slice(0, 180), prompt: rule.prompt, projectId: rule.projectId, blueprintId: rule.blueprintId },
+            factoryId, id, { context: { ...event, runId: parentId, factoryId: parent.factoryId, output } },
+            { definition, automation: true, workerOverride: rule.workerOverride, hookLineage: lineage,
+              hookRootId: rootId, hookParent: { id: parentId, factoryId: parent.factoryId } })
+        }
+      } catch (error) {
+        if (error.code?.startsWith?.('ERR_SQLITE')) throw error
+        if (!(error instanceof HttpError)) console.error('Could not start lifecycle hook:', error.message)
+        reason = error instanceof HttpError ? error.message : 'Child dispatch failed.'
+      }
+      const hold = parent.hookHold
+      const updated = !canceled && rule.waitForCompletion ? { ...parent, hookHold: {
+        ...hold, pending: hold.pending.filter((ruleId) => ruleId !== rule.id),
+        children: child ? [...hold.children, { id: child.id, name: rule.name }] : hold.children,
+        failure: hold.failure ?? reason,
+      } } : parent
+      save(updated, child ? 'hook.dispatched' : 'hook.dispatch_failed', child ? `${rule.name} started` : `${rule.name} could not start`,
+        { ...data, childId: child?.id, reason }, id)
+    }
+    if (jobs.length === 100) requestPump()
+
+    for (const parent of store.byStatus('hook-wait')) {
+      const hold = parent.hookHold
+      if (hold.pending.length) continue
+      const children = hold.children.map(({ id }) => store.get(id))
+      const failure = hold.failure ?? children.find(({ status }) => ['failed', 'canceled', 'rejected'].includes(status))?.title
+      if (failure) {
+        save({ ...parent, hookHold: null, gate: null, artifact: null, status: 'failed' }, 'hook.failed',
+          'Required hook did not complete. ' + failure)
+        cancelRequiredChildren(hold)
+      } else if (children.every(({ status }) => status === 'completed')) {
+        const results = children.map((child) => ({ id: child.id, title: child.title, output: child.state.history.at(-1)?.output?.slice(0, 2_000) }))
+        const resumed = save({ ...parent, hookHold: null, status: hold.status,
+          hookResults: [...(parent.hookResults ?? []), ...results].slice(-6),
+        }, 'hook.resumed', 'Required hooks completed')
+        announceState(resumed)
+      }
+    }
+  }
+
   for (const thread of store.byStatus('running')) {
+    if (thread.reviewRequest) {
+      save(fromState({ ...thread, reviewRequest: null }, thread.state), 'review.failed', 'Revision interrupted. The previous draft is still awaiting approval.')
+      continue
+    }
     save({ ...thread, status: 'failed' }, 'thread.interrupted', 'The server stopped during this stage. Start a new thread to retry.')
   }
 
   function fromState(thread, state) {
+    const active = activeReview({ ...thread, state })
     return {
       ...thread, state,
       status: ['ready', 'routing', 'parallel'].includes(state.status) ? 'queued' : state.status,
       stageId: state.stageId,
       gate: state.gate && {
         ...state.gate, stageId: state.stageId,
-        instance: state.history.length + '-' + (state.gateIndex ?? 0),
+        instance: state.history.length + '-' + (state.gateIndex ?? 0) + (active && active.versions.length > 1 ? '-r' + active.versions.at(-1).revision : ''),
       },
     }
+  }
+
+  async function withArtifactReview(thread, repo, signal) {
+    if (thread.status !== 'waiting' || activeReview(thread)) return thread
+    const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
+    const spec = blueprint.specDriven && thread.stageId === blueprint.start &&
+      !(thread.artifactReviews ?? []).some((item) => item.spec) &&
+      !thread.state.history.some((entry) => entry.stageId === blueprint.start && entry.decisions.some(({ approved }) => approved))
+    const files = await collectReviewFiles({ repo, specDocuments: spec ? thread.specDocuments : undefined, signal })
+    const review = createArtifactReview({ id: 'rev_' + randomUUID(), gateId: thread.gate.id, stageId: thread.stageId,
+      gateIndex: thread.state.gateIndex, files, output: thread.state.history.at(-1)?.output })
+    return fromState({ ...thread,
+      artifactReviews: [...(thread.artifactReviews ?? []), { ...review, spec, gateKey: gateKey(thread.state) }],
+    }, thread.state)
+  }
+
+  function changedReview(thread, old, updated) {
+    return fromState({ ...thread, reviewRequest: null,
+      ...(updated.spec && { specDocuments: updated.versions.at(-1).files.filter(({ path }) => path.startsWith(changeDirectory(thread.id) + '/')) }),
+      artifactReviews: thread.artifactReviews.map((item) => item.id === old.id ? updated : item),
+    }, thread.state)
+  }
+
+  async function applyReviewFiles(repo, files) {
+    for (const { path, text } of files) await useWorkspaceTool(repo, 'write_file', { path, content: text }, true)
   }
 
   function find(id) {
@@ -117,6 +256,12 @@ export function createThreads(config, factories, store) {
     const blueprint = thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
     try {
       const workers = admittedWorkers(thread.definition, blueprint)
+      if (thread.reviewToApply && thread.mode === 'model') {
+        const review = thread.artifactReviews.find(({ id }) => id === thread.reviewToApply)
+        await applyReviewFiles(workspacePath(config.dataDir, thread.id), review.versions.at(-1).files)
+        signal.throwIfAborted()
+        thread = save({ ...thread, reviewToApply: null }, 'review.applied', 'Approved artifact revision applied')
+      }
       if (thread.finalizing) {
         const artifact = await completePatch(thread, workspacePath(config.dataDir, thread.id), signal)
         signal.throwIfAborted()
@@ -135,7 +280,10 @@ export function createThreads(config, factories, store) {
         onTrace: (type, data) => trace(type, {
           ...data, condition: data.selected == null ? undefined : decision.conditions[data.selected],
         }, decision.stageId, decision.worker),
-      }))
+      }), (event, scope) => {
+        if (!signal.aborted) save(thread, event, scope.name + (event === 'scope.started' ? ' starting' : ' completed'),
+          { stageId: scope.id, worker: scope.worker })
+      })
       let repo
       if (thread.mode === 'model') {
         if (!thread.state.history.length && !thread.workspaceReady) {
@@ -162,6 +310,16 @@ export function createThreads(config, factories, store) {
       }
       const attached = new Map((thread.repositoryCheckouts ?? []).filter(({ id }) => id !== thread.projectId)
         .map(({ id }) => [id, attachmentPath(config.dataDir, thread.id, id)]))
+      const startEvents = new Set(thread.benchmark ? [] : (thread.definition.automations ?? []).filter(({ enabled }) => enabled)
+        .flatMap(({ hooks }) => (hooks ?? []).map(({ event }) => event)))
+      function lifecycleTrace(stage, worker, runSignal) {
+        return (event, data) => {
+          if (startEvents.has(event) && !runSignal.aborted) {
+            save(thread, event, event === 'tool.started' ? 'Tool starting' : 'Model request starting',
+              { ...data, stageId: stage.id, worker: worker.id })
+          }
+        }
+      }
       const policies = new Map()
       async function hooksFor(worker, hookSignal = signal) {
         if (policies.has(worker.id)) return policies.get(worker.id)
@@ -177,11 +335,49 @@ export function createThreads(config, factories, store) {
         return loaded
       }
       for (const worker of workers) await hooksFor(worker)
+      if (thread.reviewRequest) {
+        const review = activeReview(thread)
+        const stage = blueprint.stages.find(({ id }) => id === thread.stageId)
+        const worker = thread.definition.workers.find(({ id }) => id === stage.worker)
+        const current = review.versions.at(-1)
+        const note = thread.reviewRequest.note
+        let files = current.files
+        let output
+        if (repo) {
+          const scratch = await mkdtemp(join(config.dataDir, 'workspaces', thread.id, 'review-'))
+          try {
+            await applyReviewFiles(scratch, files)
+            const context = new Map([...attached, ['review-source', repo]])
+            output = await runWorker({
+              config: modelConfig, worker, stage, thread, repo: scratch, attachedRepositories: context,
+              hooks: await hooksFor(worker), signal, artifactRevision: { note, paths: new Set(files.map(({ path }) => path)) },
+              onTrace: (type, data) => trace(type, data, stage.id, worker.id),
+              onLifecycle: lifecycleTrace(stage, worker, signal),
+            })
+            if (review.spec) await readSpec(scratch, thread.id)
+            files = await Promise.all(files.map(async ({ path }) => ({
+              path, text: await useWorkspaceTool(scratch, 'read_file', { path }, false),
+            })))
+          } finally { await rm(scratch, { recursive: true, force: true }) }
+        } else {
+          output = 'Demo revision recorded the requested changes:\n\n' + note
+          if (review.spec) files = files.map((file) => file.path.endsWith('/design.md') ? {
+            ...file, text: file.text + '\n\n## Review feedback (demo)\n\n' + note,
+          } : file)
+        }
+        signal.throwIfAborted()
+        const updated = appendArtifactRevision(review, { source: 'worker', note, files, output })
+        const history = [...thread.state.history.slice(0, -1), { ...thread.state.history.at(-1), output }]
+        const next = changedReview({ ...thread, state: { ...thread.state, history } }, review, updated)
+        save(next, 'review.revised', 'Worker submitted a new artifact revision', { reviewId: review.id, revision: updated.versions.at(-1).revision })
+        return
+      }
       const ready = await settle(thread.state)
       signal.throwIfAborted()
       const specPath = blueprint.specDriven ? changeDirectory(thread.id) : undefined
       async function runStage(stage, repo, history, stageSignal, preparingSpec = false) {
         const worker = thread.definition.workers.find(({ id }) => id === stage.worker)
+        save(thread, 'stage.entered', stage.name + ' starting', { stageId: stage.id, worker: worker.id })
         let remaining = 6
         async function dispatch(current, request, runSignal, chain) {
           const delegates = thread.definition.dynamicWorkers && chain.length < 3
@@ -211,19 +407,20 @@ export function createThreads(config, factories, store) {
               }
               remaining -= 1
               const childId = 'child_' + randomUUID()
-              save(thread, 'child.started', 'Delegated worker started', { childId, worker: child.id, parent: current.id })
+              save(thread, 'child.started', 'Delegated worker started', { childId, stageId: stage.id, worker: child.id, parent: current.id })
               try {
                 const output = await dispatch(child, assignment, childSignal, [...chain, child.id])
-                save(thread, 'child.completed', 'Delegated worker finished', { childId, worker: child.id })
+                save(thread, 'child.completed', 'Delegated worker finished', { childId, stageId: stage.id, worker: child.id })
                 return output
               } catch (error) {
-                save(thread, 'child.failed', 'Delegated worker failed', { childId, worker: child.id })
+                save(thread, 'child.failed', 'Delegated worker failed', { childId, stageId: stage.id, worker: child.id })
                 throw error
               }
             },
             runnerImage: config.runnerImage, remoteRunner: config.remoteRunner, mcpConfig: config.mcp,
             composioConfig: config.composio, httpToolConfig: config.httpTools,
             onTrace: (type, data) => trace(type, data, stage.id, current.id),
+            onLifecycle: lifecycleTrace(stage, current, runSignal),
           })
         }
         return dispatch(worker, null, stageSignal, [worker.id])
@@ -235,23 +432,24 @@ export function createThreads(config, factories, store) {
         const outputs = await runParallel({
           branches: children, repo, signal, directory: join(config.dataDir, 'workspaces', thread.id),
           limit: config.parallelism ?? 3,
-          work: (child, workspace, previous, childSignal) =>
-            runStage(child, workspace, [...ready.history, ...previous], childSignal),
+          work: async (child, workspace, previous, childSignal) => {
+            const output = await runStage(child, workspace, [...ready.history, ...previous], childSignal)
+            childSignal.throwIfAborted()
+            save(thread, 'branch.completed', child.name + ' completed', { stageId: child.id, worker: child.worker })
+            return output
+          },
         })
-        const state = await settle(applyParallelResult(thread.definition, thread.blueprintId, ready, outputs))
-        const next = fromState(thread, state)
-        if (next.status === 'completed' && repo) next.artifact = await completePatch(next, repo, signal)
         signal.throwIfAborted()
-        save(next, 'parallel.completed', stage.name + ' joined', { stageId: stage.id, branches: outputs.map(({ stageId }) => stageId) })
-        if (next.status === 'waiting') save(next, 'gate.opened', next.gate.prompt)
-        if (next.status === 'completed') save(next, 'thread.completed', 'Workflow completed')
+        const state = applyParallelResult(thread.definition, thread.blueprintId, ready, outputs)
+        save(fromState(thread, state), 'parallel.completed', stage.name + ' joined',
+          { stageId: stage.id, worker: stage.worker, branches: outputs.map(({ stageId }) => stageId) })
         return
       }
       if (ready.status !== 'ready') {
-        const next = fromState(thread, ready)
+        const next = await withArtifactReview(fromState(thread, ready), repo, signal)
         if (next.status === 'completed' && repo) next.artifact = await completePatch(next, repo, signal)
         signal.throwIfAborted()
-        save(next, next.status === 'waiting' ? 'gate.opened' : 'thread.completed', next.gate?.prompt ?? 'Workflow completed')
+        announceState(next)
         return
       }
       const stage = blueprint.stages.find(({ id }) => id === ready.stageId)
@@ -265,19 +463,20 @@ export function createThreads(config, factories, store) {
       const output = await runStage(stage, repo, thread.state.history, signal, preparingSpec)
       signal.throwIfAborted()
       if (preparingSpec) thread = { ...thread, specDocuments: repo ? await readSpec(repo, thread.id) : demoSpec(thread) }
-      const state = await settle(applyWorkerResult(thread.definition, thread.blueprintId, thread.state, { output }))
-      const next = fromState(thread, state)
-      if (next.status === 'completed' && repo) next.artifact = await completePatch(next, repo, signal)
-      signal.throwIfAborted()
-      save(next, 'stage.completed', `${stage.name} completed`, { stageId: stage.id, worker: worker.id })
-      if (next.status === 'waiting') save(next, 'gate.opened', next.gate.prompt)
-      if (next.status === 'completed') save(next, 'thread.completed', 'Workflow completed')
+      const state = applyWorkerResult(thread.definition, thread.blueprintId, thread.state, { output })
+      save(fromState(thread, state), 'stage.completed', `${stage.name} completed`, { stageId: stage.id, worker: worker.id })
     } catch (error) {
       if (store.get(thread.id)?.status !== 'running') return
+      if (thread.reviewRequest) {
+        save(fromState({ ...thread, reviewRequest: null }, thread.state), 'review.failed',
+          'The revision could not be completed. The previous draft is still awaiting approval.',
+          { reviewId: thread.reviewRequest.id, reason: signal.aborted ? 'The service stopped.' : error.message.slice(0, 400) })
+        return
+      }
       const detail = signal.aborted ? 'Server stopped during this stage. Start a new thread to retry.'
         : error.name === 'TimeoutError' ? 'The worker reached its time limit.'
           : error.code ? `Stage failed (${error.code})` : error.message
-      save({ ...thread, status: 'failed', gate: null }, 'stage.failed', detail)
+      save({ ...thread, status: 'failed', gate: null }, 'stage.failed', detail, { stageId: thread.stageId, worker: blueprint.stages.find(({ id }) => id === thread.stageId)?.worker })
     }
   }
 
@@ -321,7 +520,7 @@ export function createThreads(config, factories, store) {
   function retryDelivery(id) {
     const thread = find(id)
     const delivery = thread.artifact?.delivery
-    if (!['available','failed'].includes(delivery?.status)) throw new HttpError(409, 'This thread has no draft delivery ready to queue')
+    if (thread.status !== 'completed' || !['available','failed'].includes(delivery?.status)) throw new HttpError(409, 'This thread has no draft delivery ready to queue')
     save({ ...thread, artifact: { ...thread.artifact, delivery: { ...delivery, status: 'queued', error: undefined } } },
       'delivery.queued', 'Draft pull request delivery queued')
     queueMicrotask(pumpDelivery)
@@ -329,8 +528,10 @@ export function createThreads(config, factories, store) {
   }
 
   function pump() {
+    if (stopping) return
+    processHooks()
     pumpDelivery()
-    if (stopping || active.size >= config.concurrency) return
+    if (active.size >= config.concurrency) return
     const pending = store.byStatus('queued')
     for (const thread of pending) {
       if (active.size >= config.concurrency) break
@@ -413,12 +614,12 @@ export function createThreads(config, factories, store) {
     const thread = fromState({
       id, title, prompt, blueprintId, projectId: repositories.primary, repositoryCheckouts: repositories.checkouts,
       definition, factoryId, automationKey, eventContext, attachments, modelSelection,
-      benchmark: options?.benchmark,
+      benchmark: options?.benchmark, hookParent: options?.hookParent, hookLineage: options?.hookLineage, hookRootId: options?.hookRootId,
       mode: config.model ? 'model' : 'demo',
       definitionDigest: definition.digest, createdAt: new Date().toISOString(),
     }, initialState(definition, blueprintId))
     save(thread, 'thread.created', 'Thread queued')
-    queueMicrotask(pump)
+    requestPump()
     return get(id)
   }
 
@@ -433,30 +634,103 @@ export function createThreads(config, factories, store) {
   function gate(id, body) {
     const thread = find(id)
     const { gateId, decision, instance } = body
+    const review = activeReview(thread)
+    const revision = review?.versions.at(-1).revision
     const note = inputText(body.note, 'Note', 4_000, true)
     if (thread.status !== 'waiting' || thread.gate?.id !== gateId) throw new HttpError(409, 'This gate is no longer pending')
     if (instance !== undefined && instance !== thread.gate.instance) throw new HttpError(409, 'This approval has changed. Review the current gate.')
+    if (revision > 1 && instance === undefined) throw new HttpError(409, 'Review the latest artifact revision before making a decision.')
     if (!['approve', 'reject'].includes(decision)) throw new HttpError(400, 'Decision must be approve or reject')
     const approved = decision === 'approve'
-    const nextState = applyGateDecision(thread.definition, thread.blueprintId, thread.state, { approved, response: note })
-    const next = fromState(thread, nextState)
+    const nextState = applyGateDecision(thread.definition, thread.blueprintId, thread.state, {
+      approved, response: note, ...(review && { reviewId: review.id, revision }),
+    })
+    const next = fromState({ ...thread,
+      ...(approved && thread.mode === 'model' && revision > 1 && { reviewToApply: review.id }),
+    }, nextState)
     // A final-stage gate can complete without another worker. Export its patch in the queue.
     if (next.status === 'completed' && thread.mode === 'model') {
       next.status = 'queued'
       next.finalizing = true
     }
-    save(next, approved ? 'gate.approved' : 'gate.rejected', approved ? 'Gate approved' : 'Gate rejected', { gateId, note, stageId: thread.stageId })
-    if (next.status === 'waiting') save(next, 'gate.opened', next.gate.prompt)
-    if (next.status === 'completed') save(next, 'thread.completed', 'Workflow completed')
-    queueMicrotask(pump)
+    announceState(save(next, approved ? 'gate.approved' : 'gate.rejected', approved ? 'Gate approved' : 'Gate rejected',
+      { gateId, note, stageId: thread.stageId, worker: thread.definition.blueprints.find(({ id }) => id === thread.blueprintId)
+        ?.stages.find(({ id }) => id === thread.stageId)?.worker, reviewId: review?.id, revision }))
+    requestPump()
     return get(id)
+  }
+
+  async function getReview(id, { reviewId, revision }) {
+    let thread = find(id)
+    if (!reviewId && thread.status === 'waiting' && !activeReview(thread)) {
+      const instance = thread.gate.instance
+      const repo = thread.mode === 'model' ? workspacePath(config.dataDir, id) : null
+      const prepared = await withArtifactReview(thread, repo, AbortSignal.timeout(15_000))
+      thread = find(id)
+      if (!activeReview(thread) && thread.status === 'waiting' && thread.gate.instance === instance) {
+        thread = save(prepared, 'review.opened', 'Artifact review opened')
+      }
+    }
+    const review = reviewId ? thread.artifactReviews?.find((item) => item.id === reviewId)
+      : activeReview(thread) ?? thread.artifactReviews?.at(-1)
+    if (!review) throw new HttpError(404, 'This run has no artifact review')
+    return readArtifactReview(review, { revision, ...reviewAccess(thread, review) })
+  }
+
+  function checkReview(id, body) {
+    const thread = find(id)
+    const review = activeReview(thread)
+    if (thread.status !== 'waiting' || !review || review.id !== body.id || review.versions.at(-1).revision !== body.revision) {
+      throw new HttpError(409, 'The review has changed. Reload the current draft before continuing.')
+    }
+    return { thread, review }
+  }
+
+  function editReview(id, body) {
+    const { thread, review } = checkReview(id, body)
+    const protectedPaths = thread.definition.governance?.protectedPaths ?? []
+    if (typeof body.path === 'string' && protectedPaths.some((path) => body.path === path || body.path.startsWith(path + '/'))) {
+      throw new HttpError(403, 'Factory governance protects this path from changes')
+    }
+    const updated = appendArtifactRevision(review, { source: 'operator', revision: body.revision, files: [{ path: body.path, text: body.text }] })
+    const next = save(changedReview(thread, review, updated), 'review.edited', 'Operator saved a new artifact revision',
+      { reviewId: review.id, revision: updated.versions.at(-1).revision, path: body.path })
+    return readArtifactReview(updated, reviewAccess(next, updated))
+  }
+
+  function requestReviewChanges(id, body) {
+    const { thread, review } = checkReview(id, body)
+    const note = inputText(body.note, 'Feedback', 4_000)
+    if (!summarizeArtifactReview(review, reviewAccess(thread, review)).canRequestChanges) {
+      throw new HttpError(409, 'This gate has reached its revision limit')
+    }
+    save({ ...thread, status: 'queued', gate: null, reviewRequest: { id: review.id, note } },
+      'review.changes_requested', 'Operator requested changes before approval', { reviewId: review.id, revision: body.revision, note })
+    requestPump()
+    return get(id)
+  }
+
+  function canCancel(thread) {
+    return ['queued', 'running', 'waiting', 'hook-wait'].includes(thread.status)
+  }
+
+  function cancelRequiredChildren(hold) {
+    for (const { id } of hold?.children ?? []) {
+      const child = store.get(id)
+      if (canCancel(child)) cancelRun(child)
+    }
+  }
+
+  function cancelRun(thread) {
+    save({ ...thread, status: 'canceled', gate: null, hookHold: null }, 'thread.canceled', 'Thread canceled')
+    active.get(thread.id)?.abort()
+    cancelRequiredChildren(thread.hookHold)
   }
 
   function cancel(id) {
     const thread = find(id)
-    if (!['queued', 'running', 'waiting'].includes(thread.status)) throw new HttpError(409, 'This thread has already ended')
-    save({ ...thread, status: 'canceled', gate: null }, 'thread.canceled', 'Thread canceled')
-    active.get(id)?.abort()
+    if (!canCancel(thread)) throw new HttpError(409, 'This thread has already ended')
+    cancelRun(thread)
     return get(id)
   }
 
@@ -471,7 +745,7 @@ export function createThreads(config, factories, store) {
     const state = { ...initialState(thread.definition, thread.blueprintId), history: thread.state.history }
     const messages = [...previous, { text, time: new Date().toISOString() }]
     save(fromState({ ...thread, messages, artifact: null }, state), 'thread.message', 'Follow-up queued')
-    queueMicrotask(pump)
+    requestPump()
     return get(id)
   }
 
@@ -496,9 +770,10 @@ export function createThreads(config, factories, store) {
     catch { throw new HttpError(404, 'Deliverable is unavailable') }
   }
 
-  queueMicrotask(pump)
+  requestPump()
   return {
     changes, create, createBenchmark, gate, cancel, get, message, patch, spec, retryDelivery, deliverable,
+    getReview, editReview, requestReviewChanges,
     evaluationDefinition: (id) => find(id).definition,
     list: (factoryId) => store.list(factoryId).map((thread) => publicThread(thread)),
     async close() {
