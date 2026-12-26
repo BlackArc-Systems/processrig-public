@@ -475,4 +475,9 @@ dialog::backdrop { background: #141a11a8; backdrop-filter: blur(5px); }
 .hook-waiting a { display: block; margin-top: 4px; }
 .hook-parent { margin: 0; }
 .hook-waiting a, .hook-parent a, .trace a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.status.hook-wait { color: var(--amber); background: var(--amber-surface); }
+.status.hook-wait, .status.needs-input { color: var(--amber); background: var(--amber-surface); }
+.input-request, .input-request label, .failed-attempts div { display: grid; gap: 8px; }
+.input-request :is(h2, p) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.failed-attempts summary { cursor: pointer; }
+.failed-attempts div { margin-top: 8px; }
+.failed-attempts a { color: inherit; text-decoration: underline; }

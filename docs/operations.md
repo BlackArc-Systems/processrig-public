@@ -205,6 +205,14 @@ At an approval gate, select **Review draft** to inspect the OpenSpec draft or ch
 
 The runtime applies the approved revision to the working copy before the next stage. The **Artifacts** panel retains review history and lets you preview or download completed text deliverables. The Git patch reflects the accepted files.
 
+### Respond to a worker or retry a stage
+
+When a model-backed worker calls `request_input`, the thread shows **Needs input** and releases its worker slot. Open the thread, read the question and reason, and provide a response, attach text files, or do both. Select **Send and resume**. The worker receives your response and continues in the same workspace. For a parallel scope, ProcessRig starts the scope again from its checkpoint and passes the response to the branch that requested it. Pending requests survive a service restart. Set up credentials in **Settings** and use the response to tell the worker when the resource is ready.
+
+If a worker fails or is interrupted after the stage checkpoint is saved, inspect **Trace** and use **Failed attempt patches** to download the Git-visible changes, including available branch patches for a failed parallel layer. The main patch is relative to the original repository base. A branch patch is relative to the start of its layer. Select **Retry stage** to restore the checkpoint and restart the stage or parallel scope in the same thread. Earlier stage results and approvals remain available. Check any external actions that already ran before retrying, since restoring a workspace only restores local files.
+
+Review revisions and GitHub delivery retain their own recovery paths. If a required lifecycle hook has already failed its parent, retrying the worker in the child thread does not reopen the parent. Failed runs created before stage checkpoints were introduced need a new thread.
+
 ### Set factory and worker scope
 
 Set `x-blackarc.systemPrompt` in the manifest for instructions shared by all workers. Use inline text or a local file reference such as `{file: stages/system.md}`. Worker prompts and skills add role-specific instructions.

@@ -509,7 +509,7 @@ export async function startServer(config = readConfig()) {
       return writeEvent(response, 'ready', {})
     }
 
-    const match = /^\/api\/v1\/threads\/([\w-]{1,100})(?:\/(gate|cancel|messages|patch|spec|delivery|file|review))?$/.exec(pathname)
+    const match = /^\/api\/v1\/threads\/([\w-]{1,100})(?:\/(gate|cancel|messages|patch|spec|delivery|file|review|input|retry-stage|failed-patch))?$/.exec(pathname)
     if (!match) throw new HttpError(404, 'Endpoint not found')
     const [, id, action] = match
     if (method === 'GET' && action === undefined) return json(response, 200, threads.get(id))
@@ -544,11 +544,12 @@ export async function startServer(config = readConfig()) {
       })
       return response.end(text)
     }
-    if (method === 'GET' && action === 'patch') {
-      const patch = await threads.patch(id)
+    if (method === 'GET' && (action === 'patch' || action === 'failed-patch')) {
+      const failed = action === 'failed-patch'
+      const patch = failed ? await threads.failedPatch(id, url.searchParams.get('attempt'), url.searchParams.get('branch')) : await threads.patch(id)
       response.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="' + id + '.patch"',
+        'Content-Disposition': 'attachment; filename="' + id + (failed ? '-failed-attempt' : '') + '.patch"',
         'Content-Length': patch.byteLength,
       })
       return response.end(patch)
@@ -563,6 +564,13 @@ export async function startServer(config = readConfig()) {
       return json(response, 200, result)
     }
     if (method === 'POST' && action === 'cancel') return json(response, 200, threads.cancel(id))
+    if (method === 'POST' && (action === 'input' || action === 'retry-stage')) {
+      const body = await readBody(request, action === 'input' ? 384 * 1024 : undefined)
+      const result = action === 'input' ? threads.respondToInput(id, body) : threads.retryStage(id, body)
+      store.recordAudit(result.factoryId ?? 'default', action === 'input' ? 'input.received' : 'stage.retry_queued',
+        action === 'input' ? 'Operator supplied stage input' : 'Operator queued a stage retry', { threadId: id, stageId: result.stageId })
+      return json(response, 202, result)
+    }
     if (method === 'POST' && action === 'messages') return json(response, 200, await threads.message(id, await readBody(request)))
     throw new HttpError(405, 'Method not allowed')
   }

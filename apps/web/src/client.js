@@ -24,3 +24,8 @@ export function threadPath(id) {
 export function patchUrl(id) {
   return base + threadPath(id) + "/patch";
 }
+
+export function failedPatchUrl(id, attempt, branch) {
+  const query = new URLSearchParams({ attempt, ...(branch && { branch }) });
+  return base + threadPath(id) + "/failed-patch?" + query;
+}

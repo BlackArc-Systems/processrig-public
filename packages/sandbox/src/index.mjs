@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { lstat, mkdir, open, readdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, open, readdir, rm, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -8,7 +9,7 @@ const execute = promisify(execFile)
 const maxFile = 128 * 1024
 const maxPatch = 8 * 1024 * 1024
 
-async function git(args, cwd, signal) {
+async function git(args, cwd, signal, indexFile) {
   return execute('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, signal, maxBuffer: maxPatch, timeout: 45_000, encoding: 'buffer',
     env: {
@@ -19,6 +20,7 @@ async function git(args, cwd, signal) {
       GIT_TERMINAL_PROMPT: '0',
       GIT_ATTR_NOSYSTEM: '1',
       GIT_LFS_SKIP_SMUDGE: '1',
+      ...(indexFile && { GIT_INDEX_FILE: indexFile }),
     },
   })
 }
@@ -62,10 +64,21 @@ export function workspacePath(dataDir, id) {
   return join(dataDir, 'workspaces', id, 'repo')
 }
 
-export async function exportPatch(repo, signal) {
-  await git(['add', '-A', '--', '.'], repo, signal)
-  const { stdout } = await git(['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', '--full-index', 'HEAD', '--'], repo, signal)
+export async function exportPatch(repo, signal, indexFile) {
+  await git(['add', '-A', '--', '.'], repo, signal, indexFile)
+  const { stdout } = await git(['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', '--full-index', 'HEAD', '--'], repo, signal, indexFile)
   return stdout
+}
+
+export async function inspectWorkspacePatch(repo, signal) {
+  const scratch = await mkdtemp(join(tmpdir(), 'processrig-patch-'))
+  const index = join(scratch, 'index')
+  try {
+    await git(['read-tree', 'HEAD'], repo, signal, index)
+    return await exportPatch(repo, signal, index)
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
 }
 
 export async function applyWorkspacePatch(repo, patch, path, signal) {

@@ -4,7 +4,7 @@ import {
   applyWorkspacePatch, changedPaths, exportPatch, parallelBaseline,
 } from '../../../../packages/sandbox/src/index.mjs'
 
-export async function runParallel({ branches, repo, directory, signal, limit, work }) {
+export async function runParallel({ branches, repo, directory, signal, limit, work, retainFailedLayer }) {
   const completed = new Set()
   const outputs = []
   while (completed.size < branches.length) {
@@ -53,6 +53,9 @@ export async function runParallel({ branches, repo, directory, signal, limit, wo
         outputs.push({ stageId: stage.id, worker: stage.worker, output, decisions: [] })
         completed.add(stage.id)
       }
+    } catch (error) {
+      if (root) await retainFailedLayer?.(root, layer)
+      throw error
     } finally {
       if (root) await rm(root, { recursive: true, force: true })
     }
