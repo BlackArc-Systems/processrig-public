@@ -71,6 +71,11 @@ function replaceReferences(doc, scopePath, scope, oldId, nextId, except) {
     }
   }
   for (const [id, stage] of Object.entries(scope.stages)) {
+    if (id !== except && stage?.["x-blackarc"]?.rejectTo === oldId) {
+      const path = [...scopePath, "stages", id, "x-blackarc", "rejectTo"];
+      if (except) doc.deleteIn(path);
+      else doc.setIn(path, nextId);
+    }
     const dependencies = stage?.["x-blackarc"]?.needs;
     if (id === except || !dependencies?.includes(oldId)) continue;
     const updated = dependencies.flatMap(item => item === oldId ? (except ? [] : [nextId]) : [item]);
@@ -185,7 +190,7 @@ function StagePrompt({ value, files, onChange }) {
   </div>;
 }
 
-function StageInspector({ id, stage, files, workerIds, targets, parallel, onDrill, onRename, remove, setField, renameGate }) {
+function StageInspector({ id, stage, files, workerIds, targets, parallel, specification, onDrill, onRename, remove, setField, renameGate }) {
   const isScope = Boolean(stage.stages);
   const dependencies = stage["x-blackarc"]?.needs ?? [];
   return <div className="be-inspector">
@@ -224,6 +229,12 @@ function StageInspector({ id, stage, files, workerIds, targets, parallel, onDril
     </div>
     {!parallel && <RouteEditor title={isScope ? "Scope exit" : "Stage exit"} value={stage.to} targets={targets} onChange={value => setField(["to"], value)}/>}
     {!parallel && <Gates gates={stage.gates} setField={setField} onRename={renameGate}/>}
+    {!parallel && !specification && Boolean(Object.keys(stage.gates ?? {}).length) &&
+      <div className="be-card"><label>When rejected<select value={stage["x-blackarc"]?.rejectTo ?? ""}
+        onChange={event => setField(["x-blackarc", "rejectTo"], event.target.value || undefined)}>
+        <option value="">Use default rejection behavior</option>
+        {targets.filter(target => target !== "end" && target !== id).map(target => <option key={target} value={target}>Return to {target}</option>)}
+      </select></label></div>}
   </div>;
 }
 
@@ -250,6 +261,8 @@ export default function BlueprintEditor({ text, files, onChange, initialStage, a
   if (parsed.error) return <div className="be-empty" role="alert"><FileText size={20}/><div><strong>Open Source files to fix the blueprint</strong><p>{parsed.error}</p></div></div>;
 
   const { doc, blueprint } = parsed;
+  const specDriven = doc.getIn(["x-blackarc", "specDriven"]) === true;
+  const specStage = doc.getIn(["x-blackarc", "specStage"]);
   const workerIds = [...new Set([
     ...Object.keys(files).map(path => /^workers\/([^/]+)\/worker\.md$/.exec(path)?.[1]).filter(Boolean),
     ...availableWorkers.map(worker => worker.id.replace(/^@/, "")),
@@ -312,11 +325,16 @@ export default function BlueprintEditor({ text, files, onChange, initialStage, a
     }
     if (mutate(next => {
       replaceReferences(next, scopePath, scope, activeId, id);
+      if (!trail.length && specStage === activeId) next.setIn(["x-blackarc", "specStage"], id);
       renameMapKey(next, [...scopePath, "stages"], activeId, id);
     }, "Stage ID and its transition references updated.")) setSelected(id);
   }
 
   function remove() {
+    if (!trail.length && specStage === activeId) {
+      setError("Choose another specification stage before removing this stage.");
+      return;
+    }
     const to = typeof active.to === "string" && active.to !== activeId ? active.to : "end";
     mutate(next => {
       replaceReferences(next, scopePath, scope, activeId, to, activeId);
@@ -371,6 +389,19 @@ export default function BlueprintEditor({ text, files, onChange, initialStage, a
     {!scope ? <div className="be-empty">This scope no longer exists in the draft.</div> : <div className="be-workbench">
       <div className="be-directory">
         <h4>{parallel ? "Parallel branches" : "Stages"}</h4>
+        {!trail.length && <div className="be-card">
+          <label className="be-inline"><input type="checkbox" checked={specDriven} onChange={event => mutate(next => {
+            next.setIn(["x-blackarc", "specDriven"], event.target.checked);
+            if (!event.target.checked) next.deleteIn(["x-blackarc", "specStage"]);
+          })}/> Require an OpenSpec approval</label>
+          {specDriven && <label>Specification stage<select value={specStage ?? ""} onChange={event => mutate(next => {
+            if (event.target.value) next.setIn(["x-blackarc", "specStage"], event.target.value);
+            else next.deleteIn(["x-blackarc", "specStage"]);
+          })}>
+            <option value="">Use workflow entry</option>
+            {stages.filter(id => !scope.stages[id]?.stages).map(id => <option key={id} value={id}>{scope.stages[id].displayName || id}</option>)}
+          </select></label>}
+        </div>}
         {!parallel ? <RouteEditor title="Workflow entry" value={scope.start?.to} targets={stages} onChange={value => mutate(next => next.setIn([...scopePath, "start", "to"], value))}/>
           : <p className="be-parallel-note">Branches start independently or wait for selected dependencies.</p>}
         <ul>
@@ -386,6 +417,7 @@ export default function BlueprintEditor({ text, files, onChange, initialStage, a
         <AddStage workerExists={workerIds.length > 0} allowScopes={!parallel} canAttach={canAttach} add={add}/>
       </div>
       {active ? <StageInspector key={activeId} id={activeId} stage={active} files={files} workerIds={workerIds}
+        specification={specDriven && !trail.length && (specStage ?? scope.start?.to) === activeId}
         targets={[...stages, "end"]} parallel={parallel} setField={setField} onRename={rename} renameGate={renameGate}
         remove={stages.length > (parallel ? 2 : 1) ? remove : null}
         onDrill={() => { setTrail([...trail, activeId]); setSelected(null); setMessage(""); setError(""); }}/>

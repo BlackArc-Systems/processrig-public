@@ -123,6 +123,7 @@ Use a Git checkout with the intended base commit checked out. The service clones
 | `BSF_HTTP_TOOLS` | JSON registry of HTTP tools factories can bind | `{}` |
 | `BSF_MCP_SERVERS` | JSON registry of approved MCP endpoints and exact tool names | `{}` |
 | `BSF_EVENT_SOURCES` | JSON registry of HTTP feeds and Jira Cloud searches | `{}` |
+| `BSF_CODING_TEMPLATE_DIR` | Local factory source directory to offer as **Coding workflow** in the factory creator | Unset |
 | `BSF_GITHUB` | Fallback JSON map of registered project IDs to GitHub repositories and base branches | `{}` |
 | `BSF_GITHUB_TOKEN` | Fallback GitHub token for publishing draft pull requests | Unset |
 
@@ -217,7 +218,11 @@ Review revisions and GitHub delivery retain their own recovery paths. If a requi
 
 Set `x-blackarc.systemPrompt` in the manifest for instructions shared by all workers. Use inline text or a local file reference such as `{file: stages/system.md}`. Worker prompts and skills add role-specific instructions.
 
-Use the manifest's `x-blackarc.tools` to limit workspace operations to `list_files`, `read_file`, `write_file`, `delete_file`, and `verify`. Worker frontmatter can narrow the same list. Use `x-blackarc.skills` to supply relative Markdown skill paths, and list selected paths in a worker's frontmatter when it needs only a subset. The built-in OpenSpec preparation stage uses `write_file` to create its proposal and specs.
+Use the manifest's `x-blackarc.tools` to limit workspace operations. Include `read_diff` explicitly when a reviewer needs the Git patch. Worker frontmatter can narrow the tool list and register its Worker Chat shortcuts with `x-blackarc.commands: [brainstorm, specify]`. Each command inserts a slash-prefixed prompt, so give the worker corresponding instructions or skills. Use `x-blackarc.skills` to supply relative Markdown skill paths and list selected paths in a worker's frontmatter when it needs only a subset.
+
+For a workflow that plans before drafting its spec, enable `x-blackarc.specDriven` and choose a top-level `x-blackarc.specStage` with an unconditional approval gate. Earlier stages can inspect the workspace and report findings. The specification stage writes the OpenSpec files and later stages use the approved scope. Set a review stage's `x-blackarc.rejectTo` to a sibling stage to return rejected work for rework. Both settings are available in **Blueprint editor**.
+
+Under **Factory → Tools & skills → Add runner script**, select a worker with an approved named Linux runner. Enter the executable and one argument per line. Each `{name}` placeholder is a separate string argument supplied by the worker. ProcessRig stores the definition under `x-blackarc.runnerTools` and adds the tool to the factory and worker allowlists. The executable must already be installed in the runner image or present in the workspace. The tool returns the exit code and bounded output. Use the worker's file tools to persist any results that should survive the disposable runner.
 
 ```yaml
 x-blackarc:
@@ -246,6 +251,15 @@ x-blackarc:
 ```
 
 The ProcessRig allowlist covers selected read actions for GitHub, Jira, Linear, and Slack. Jira bindings can fetch an issue or project. The built-in Jira search event source handles polling by JQL. The factory API's `GET /api/v1/factories/:id/connections` response lists the supported tool slugs and the accounts bound to that factory.
+
+### Use Composio email for quote intake
+
+1. Create a **Quoting** factory. Connect a Composio project in **Settings → Composio**, then authorize the Gmail account in the factory's **Tools & skills** tab.
+2. Bind `GMAIL_FETCH_EMAILS`. To let an intake worker retrieve the body of a matched message by ID, also bind `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`. Use a dedicated mailbox or apply an RFQ label. [Composio Gmail scopes and setup](https://docs.composio.dev/toolkits/gmail)
+3. In **Automations → New schedule**, choose **Poll Gmail · Search email**, enter a Gmail search such as `label:rfq newer_than:7d`, and select **Quote request**. Choose a repository if it supplies a cost catalog or quote tools. Use **Run now** to confirm the result. ProcessRig deduplicates by message ID per automation.
+4. Supply cost evidence through an approved tool, repository, or file attachment. Review the customer draft separately from the internal costs and margin. Approve it for handoff or return it for corrections. The quote and internal report are downloadable artifacts.
+
+The Gmail actions are read-only. They fetch email for intake and leave customer delivery to the operator.
 
 ## Register an HTTP tool
 
@@ -280,7 +294,7 @@ x-blackarc:
 
 ## Schedule or trigger work
 
-In an editable factory, open **Factory → Automations → New schedule**. Choose a workflow, feed, or allowed polling tool, set its cron expression and time zone, select a workflow or worker, and save. Edit saved rules in **Blueprint & files**. Use **Run now** to dispatch an enabled rule or poll its source on demand.
+In an editable factory, open **Factory → Automations → New schedule**. Choose a workflow, feed, or allowed polling tool, choose a frequency and time zone, select a workflow or worker, and save. Select days with the checkboxes or use **Custom cron** for an advanced expression. **Edit timing** changes the schedule while preserving its action and instructions. Use **Run now** to dispatch an enabled rule or poll its source on demand. The schedule is saved as Markdown frontmatter under **Blueprint & files**.
 
 Add a Markdown source file at `automations/<id>/automation.md`. The YAML frontmatter includes the OFS schedule and ProcessRig dispatch settings. The Markdown body supplies the request. The following example targets Folio at 9 a.m. Chicago time on weekdays.
 
@@ -342,6 +356,8 @@ A hook can run once along any parent-to-child chain, with up to four nested leve
 Before-model and before-tool lifecycle events dispatch background runs. Use OFS pre-tool permission hooks to deny a worker tool call. [OFS permission hook configuration](open-factory-spec.md#enforce-a-hook-before-tool-use)
 
 ### Configure event sources
+
+To connect Jira through the app, open **Settings → Jira**, enter the Jira Cloud site, account email, API token, and issue filter, then select **Test and save**. The test runs the read-only search and shows how many issues matched. In **Factory → Automations**, choose **Poll feed · jira-factory** to use the connection. Each imported run links back to its Jira issue. The encrypted settings hold credentials separately from the factory source.
 
 Register feeds on the control plane with `BSF_EVENT_SOURCES`. Both source types require HTTPS or loopback HTTP. `tokenEnv` refers to the name of a server credential variable. A generic `json` source reads an array using HTTP GET. The default fields are `id`, `title`, and `prompt`. Use `itemsPath`, `idPath`, `titlePath`, `promptPath`, and `contextPath` to select fields by dotted paths.
 

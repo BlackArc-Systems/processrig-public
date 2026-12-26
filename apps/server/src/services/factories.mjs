@@ -37,10 +37,11 @@ function checkFiles(files) {
 
 const domains = {
   software: null,
+  "coding-workflow": null,
+  "service-intake": null,
   "v-model": null,
   aldc: null,
-  quoting: ['Quote workflow', 'scope and price a quote', 'Identify the customer requirements, quantities, assumptions and pricing evidence.',
-    'Build the quote and check quantities, unit prices, totals, margins and exclusions. Record any missing pricing evidence.'],
+  quoting: null,
   finance: ['Analysis workflow', 'analyze financial information', 'Identify the requested analyses, period, units, evidence and calculation assumptions.',
     'Analyze the supplied data. Reconcile totals, show calculations, and cite supporting inputs and uncertainties.'],
   engineering: ['Engineering workflow', 'review an engineering request', 'Identify functional requirements, interfaces, constraints and acceptance criteria.',
@@ -133,11 +134,14 @@ function starter(template, name, base) {
   return files
 }
 
-export async function openFactories(dataDir, configuredDirectory, starterDirectory, sharedSources) {
+export async function openFactories(dataDir, configuredDirectory, starterDirectory, sharedSources, codingTemplateDirectory) {
   const directory = join(dataDir, 'factories')
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const builtIn = await loadFactory(configuredDirectory, { sharedSources })
   const base = await readSources(starterDirectory)
+  const quoting = await readSources(join(starterDirectory, '../examples/quoting'))
+  const serviceIntake = await readSources(join(starterDirectory, '../examples/service-intake'))
+  const coding = codingTemplateDirectory ? await readSources(codingTemplateDirectory) : null
   const entries = new Map([['default', { definition: builtIn, directory: configuredDirectory, revision: builtIn.digest, editable: false }]])
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (!entry.isDirectory() || !idPattern.test(entry.name)) continue
@@ -207,7 +211,9 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     if (entries.has(id) || updating.has(id)) throw new HttpError(409, 'This factory ID already exists')
     if (files === undefined) {
       if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new HttpError(400, 'Name must contain 1 to 120 characters')
-      files = starter(template, name.trim(), base)
+      if (template === 'coding-workflow' && !coding) throw new HttpError(400, 'No local coding workflow template is configured')
+      const sourceTemplate = { 'coding-workflow': coding, quoting, 'service-intake': serviceIntake }[template] ?? base
+      files = starter(template, name.trim(), sourceTemplate)
     } else {
       checkFiles(files)
     }
@@ -248,11 +254,16 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     const { files } = await source(id)
     const path = 'automations/' + automationId + '/automation.md'
     const hook = body.hook
+    const webhook = body.webhookSource
+    if (webhook !== undefined && (hook || body.source || body.poll ||
+        !get(id).definition.webhooks.some(({ id }) => id === webhook))) {
+      throw new HttpError(400, 'Choose a webhook defined in this factory')
+    }
     if (hook && (typeof hook !== 'object' || Array.isArray(hook))) throw new HttpError(400, 'Provide a lifecycle hook')
     if (hook && Boolean(files[path]) !== (body.replace === true)) throw new HttpError(409, 'The hook source already exists or has been removed')
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 120 ||
         typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 8000 ||
-        (!hook && (typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120))) {
+        (!hook && !webhook && (typeof body.cron !== 'string' || !body.cron.trim() || body.cron.length > 120))) {
       throw new HttpError(400, 'Provide a name, a trigger and worker instructions')
     }
     if (hook) {
@@ -263,7 +274,7 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     }
     const extension = {
       enabled: body.enabled === true, blueprintId: body.blueprintId || 'coding-workflow',
-      ...(!hook && { timezone: body.timezone || 'UTC' }),
+      ...(!hook && !webhook && { timezone: body.timezone || 'UTC' }),
       ...(hook?.targetFactory && hook.targetFactory !== id && { targetFactory: hook.targetFactory }),
       ...(hook?.waitForCompletion && { waitForCompletion: true }),
       ...(hook?.includeOutput && { includeOutput: true }),
@@ -274,7 +285,8 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     const frontmatter = {
       displayName: body.name.trim(),
       triggers: hook ? [{ provider: 'processrig', event: hook.event, filter: hook.filter ?? {} }]
-        : [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
+        : webhook ? [{ provider: 'webhook', event: 'received', filter: { source: webhook } }]
+          : [{ provider: 'schedule', event: 'cron_fired', schedule: { cron: body.cron.trim() } }],
       'x-blackarc': extension,
     }
     if (hook && files[path]) {
@@ -299,20 +311,33 @@ export async function openFactories(dataDir, configuredDirectory, starterDirecto
     return { revision: (await update(id, { files, revision })).revision }
   }
 
-  async function setAutomationEnabled(id, automationId, { enabled, revision }) {
-    if (typeof enabled !== 'boolean') throw new HttpError(400, 'Set the schedule enabled flag to true or false')
+  async function updateAutomation(id, automationId, { enabled, revision, cron, timezone }) {
+    const timing = cron !== undefined || timezone !== undefined
+    if (timing ? typeof cron !== 'string' || !cron.trim() || cron.length > 120 || typeof timezone !== 'string'
+      : typeof enabled !== 'boolean') throw new HttpError(400, 'Provide a valid schedule timing or enabled flag')
     const { files } = await source(id)
     const path = 'automations/' + automationId + '/automation.md'
     const sourceText = files[path]
     const match = typeof sourceText === 'string' && /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(sourceText)
     if (!match || match.index !== 0) throw new HttpError(404, 'Automation source not found')
     const document = parseDocument(match[1])
-    document.set('enabled', enabled)
-    document.setIn(['x-blackarc', 'enabled'], enabled)
+    if (timing) {
+      const triggers = document.get('triggers')?.toJSON() ?? []
+      const indices = triggers.flatMap((trigger, index) => trigger.provider === 'schedule' && trigger.schedule ? [index] : [])
+      if (indices.length === 1) document.setIn(['triggers', indices[0], 'schedule', 'cron'], cron.trim())
+      else if (!indices.length && document.hasIn(['x-blackarc', 'everyMinutes'])) {
+        document.set('triggers', [...triggers, { provider: 'schedule', event: 'cron_fired', schedule: { cron: cron.trim() } }])
+      } else throw new HttpError(422, 'Edit this automation in Blueprint & files to preserve its triggers')
+      document.setIn(['x-blackarc', 'timezone'], timezone)
+      document.deleteIn(['x-blackarc', 'everyMinutes'])
+    } else {
+      document.set('enabled', enabled)
+      document.setIn(['x-blackarc', 'enabled'], enabled)
+    }
     files[path] = '---\n' + document.toString() + '---\n' + sourceText.slice(match[0].length)
     return { revision: (await update(id, { files, revision })).revision }
   }
 
-  return { get, source, create, update, assignModel, saveAutomation, setAutomationEnabled, saveMcp,
+  return { get, source, create, update, assignModel, saveAutomation, updateAutomation, saveMcp,
     list: () => [...entries].map(([id, { definition, editable }]) => ({ id, name: definition.name, editable })) }
 }

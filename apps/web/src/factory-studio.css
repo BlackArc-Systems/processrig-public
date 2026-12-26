@@ -136,6 +136,9 @@
 .fs-file-list-title { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 27px; padding-left: 5px; }
 .fs-file-list-title h3,.fs-file-group h4 { margin: 0; font-size: 12px; }
 .fs-file-group h4 { margin: 9px 5px 3px; color: var(--muted); font: 10px/1.4 "IBM Plex Mono", monospace; }
+.fs-worker-folder > summary { cursor: pointer; padding: 4px; font-size: 12px; }
+.fs-worker-folder > summary svg { vertical-align: middle; margin: 0 5px; }
+.fs-worker-folder > :is(.fs-file, .fs-worker-folder) { margin-inline-start: 12px; width: calc(100% - 12px); }
 .fs-file {
   display: grid;
   grid-template-columns: auto minmax(0,1fr) auto;

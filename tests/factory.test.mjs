@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
+import { parse, stringify } from 'yaml'
 import { readConfig } from '../apps/server/src/config.mjs'
 import { startServer } from '../apps/server/src/index.mjs'
 
@@ -98,6 +99,41 @@ test('a standalone worker can continue a completed thread', async (t) => {
   const done = await waitFor('completed', request, path)
   assert.equal(done.outputs.length, 2)
   assert.equal(done.messages[0].text, 'Make it shorter')
+})
+
+test('planning can precede specification approval and a rejected delivery can return for rework', async (t) => {
+  const request = await fixture(t)
+  const { body: source } = await request('/factories/default/source')
+  const manifest = parse(source.files['factory.yaml'])
+  const stages = manifest.blueprint.stages
+  manifest['x-blackarc'].specStage = 'research'
+  manifest.blueprint.start.to = 'brainstorm'
+  stages.brainstorm = { worker: 'plumb', prompt: 'Describe the intended outcome.', to: 'research' }
+  stages.document.gates = { delivery: { prompt: 'Accept the result?', outputs: 'Acceptance or changes' } }
+  stages.document['x-blackarc'] = { rejectTo: 'implement' }
+  const files = { ...source.files, 'factory.yaml': stringify(manifest) }
+  assert.equal((await request('/factories', { id: 'gated', files })).status, 201)
+  const { body: started } = await request('/threads?factory=gated', { title: 'Test gate order', prompt: 'Follow the handoff.' })
+  const path = '/threads/' + started.id
+  const plan = await waitFor('waiting', request, path)
+  assert.deepEqual(plan.outputs.map(({ stageId }) => stageId), ['brainstorm', 'research'])
+  assert.ok(plan.hasSpec)
+  await request(path + '/gate', { gateId: plan.gate.id, decision: 'approve' })
+  const firstReview = await waitFor('waiting', request, path)
+  assert.equal(firstReview.gate.id, 'delivery')
+  assert.equal((await request(path + '/gate', { gateId: 'delivery', decision: 'reject' })).status, 400)
+  assert.equal((await request(path + '/gate', { gateId: 'delivery', decision: 'reject', note: 'Add verification evidence' })).status, 200)
+  const secondReview = await waitFor('waiting', request, path)
+  assert.equal(secondReview.outputs.filter(({ stageId }) => stageId === 'research').length, 1)
+  assert.equal(secondReview.outputs.filter(({ stageId }) => stageId === 'implement').length, 2)
+  assert.equal((await request(path + '/gate', { gateId: 'delivery', decision: 'approve' })).status, 200)
+  await waitFor('completed', request, path)
+
+  stages.brainstorm.to = 'implement'
+  files['factory.yaml'] = stringify(manifest)
+  const bypass = await request('/factories', { id: 'bypass', files })
+  assert.equal(bypass.status, 422)
+  assert.match(bypass.body.error, /bypasses the specification stage/)
 })
 
 test('factory revisions, automation dispatch, and thread lists stay factory-scoped', async (t) => {

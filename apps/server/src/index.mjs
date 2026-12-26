@@ -165,9 +165,10 @@ function factorySummary(definition, config, factoryId) {
       .map(([id, path]) => ({ id, name: basename(path) || id })),
     mode: config.model ? 'model' : 'demo',
     authEnabled: Boolean(config.token),
+    codingTemplateConfigured: Boolean(config.codingTemplateDir),
     specDriven: definition.blueprints.some((blueprint) => blueprint.specDriven),
-    verification: Boolean(config.remoteRunner || config.runnerImage),
-    runner: config.remoteRunner ? 'remote' : config.runnerImage ? 'local' : null,
+    verification: Boolean(config.remoteRunner || config.runnerImage || definition.runners?.some((runner) => !runnerUnavailable(runner, config))),
+    runner: config.remoteRunner ? 'remote' : config.runnerImage || definition.runners?.some((runner) => !runnerUnavailable(runner, config)) ? 'local' : null,
     availableHttpTools: [...(config.httpTools?.keys() ?? [])],
     composioConfigured: Boolean(config.composio),
     composioTools: composioReadTools,
@@ -181,7 +182,7 @@ export async function startServer(config = readConfig()) {
   let credentials
   let integrations
   try {
-    factories = await openFactories(config.dataDir, config.factoryDir, join(root, 'factories/minimal'), config.sharedSources)
+    factories = await openFactories(config.dataDir, config.factoryDir, join(root, 'factories/minimal'), config.sharedSources, config.codingTemplateDir)
     credentials = await openProviderCredentials(config.dataDir, config.model, (model) => { config.model = model })
     integrations = await openIntegrationSettings(config)
   }
@@ -361,7 +362,7 @@ export async function startServer(config = readConfig()) {
     if (pathname === apiPrefix + '/integration-settings' && method === 'GET') {
       return json(response, 200, integrations.list())
     }
-    const integrationPath = /^\/api\/v1\/integration-settings\/(composio|github)$/.exec(pathname)
+    const integrationPath = /^\/api\/v1\/integration-settings\/(composio|github|jira)$/.exec(pathname)
     if (integrationPath) {
       if (method === 'PUT') return json(response, 200, await integrations.put(integrationPath[1], await readBody(request)))
       if (method === 'DELETE') return json(response, 200, await integrations.remove(integrationPath[1]))
@@ -448,7 +449,7 @@ export async function startServer(config = readConfig()) {
         return json(response, 200, result)
       }
       if (automationId && !automationAction && method === 'PATCH') {
-        const result = await factories.setAutomationEnabled(id, automationId, await readBody(request))
+        const result = await factories.updateAutomation(id, automationId, await readBody(request))
         scheduler.tick()
         return json(response, 200, result)
       }

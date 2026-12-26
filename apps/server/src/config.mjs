@@ -61,6 +61,7 @@ export function readConfig(env = process.env) {
     secureCookie: env.BSF_SECURE_COOKIE === 'true',
     dataDir: resolve(env.BSF_DATA_DIR || '.blackarc'),
     factoryDir: resolve(env.BSF_FACTORY_DIR || resolve(root, 'factories/minimal')),
+    codingTemplateDir: env.BSF_CODING_TEMPLATE_DIR ? resolve(env.BSF_CODING_TEMPLATE_DIR) : null,
     webDir: resolve(root, 'apps/web/dist'),
     model: readModels(env),
   }

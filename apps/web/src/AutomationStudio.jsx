@@ -2,20 +2,28 @@ import React, { useEffect, useState } from "react";
 import { CalendarClock, CircleAlert, Play, Plus, Waypoints } from "lucide-react";
 import { request } from "./client";
 import HookForm from "./HookForm";
+import ScheduleFields from "./ScheduleFields";
 import { isLifecycleOnly, lifecycleEvents } from "../../../packages/automation/src/lifecycle.mjs";
 
 const date = (value) => value ? new Date(value).toLocaleString() : "—";
 const slug = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 
-function ScheduleForm({ factory, options, save, busy }) {
+function ScheduleForm({ factory, options, save, busy, webhook = false }) {
   const [choice, select] = useState("");
   const [name, setName] = useState("");
   const tool = choice.startsWith("tool:") ? options.tools[Number(choice.slice(5))] : null;
+  const gmail = tool?.kind === "composio" && tool.tool === "GMAIL_FETCH_EMAILS";
   return <form className="schedule-form" onSubmit={(event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    const action = choice.startsWith("feed:") ? { source: choice.slice(5) } : {};
-    if (tool) {
+    if (!webhook && !data.cron) { save(null, "Select at least one day."); return; }
+    const action = webhook ? { webhookSource: data.webhookSource } : choice.startsWith("feed:") ? { source: choice.slice(5) } : {};
+    if (gmail) {
+      const query = data.gmailQuery?.trim();
+      if (!query) { save(null, "Enter a mailbox search filter."); return; }
+      action.poll = { ...tool, arguments: { query, max_results: Number(data.gmailLimit), verbose: false, include_payload: false },
+        itemsPath: "messages", idPath: "messageId", titlePath: "subject", promptPath: "snippet" };
+    } else if (tool) {
       try {
         const args = JSON.parse(data.arguments || "{}");
         action.poll = { ...tool, arguments: args, itemsPath: data.itemsPath, idPath: data.idPath || "id" };
@@ -27,24 +35,33 @@ function ScheduleForm({ factory, options, save, busy }) {
     save({ id: slug(name), name, cron: data.cron, timezone: data.timezone, blueprintId: data.blueprintId,
       projectId: data.projectId, prompt: data.prompt, enabled: data.enabled === "on", ...action });
   }}>
-    <label>Schedule name<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="Jira intake"/></label>
-    <label>Action<select value={choice} onChange={(event) => select(event.target.value)}>
+    <label>{webhook ? "Automation name" : "Schedule name"}<input required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder={webhook ? "Inbound ticket" : "Jira intake"}/></label>
+    {webhook ? <label>Webhook source<select name="webhookSource" required>
+      {factory.webhooks.map(({ id, enabled }) => <option key={id} value={id}>{id}{!enabled ? " (disabled)" : ""}</option>)}
+    </select></label> : <label>Action<select aria-label="Action" value={choice} onChange={(event) => select(event.target.value)}>
       <option value="">Start workflow</option>
       {options.sources.map((source) => <option key={source} value={"feed:" + source}>Poll feed · {source}</option>)}
-      {options.tools.map((item, index) => <option key={item.kind + item.tool} value={"tool:" + index}>Poll tool · {item.tool}</option>)}
-    </select></label>
-    <label>Cron<input name="cron" required defaultValue="*/15 * * * *" placeholder="*/15 * * * *"/></label>
-    <label>Timezone<input name="timezone" required defaultValue="UTC" placeholder="America/Chicago"/></label>
-    <label>Workflow or worker<select name="blueprintId">{factory.blueprints.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-    <label>Repository<select name="projectId"><option value="">New workspace</option>{factory.projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-    {tool && <>
+      {options.tools.map((item, index) => <option key={item.kind + item.tool} value={"tool:" + index}>
+        {item.tool === "GMAIL_FETCH_EMAILS" ? "Poll Gmail · Search email" : "Poll tool · " + item.tool}
+      </option>)}
+    </select></label>}
+    {!webhook && <ScheduleFields/>}
+    <label>Workflow or worker<select name="blueprintId" aria-label="Workflow or worker">{factory.blueprints.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+    <label>Repository<select name="projectId" aria-label="Repository"><option value="">New workspace</option>{factory.projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+    {gmail && <>
+      <label>Gmail search filter<input name="gmailQuery" required defaultValue="label:rfq newer_than:7d"/></label>
+      <label>Messages per poll<select name="gmailLimit" defaultValue="20">
+        {[5, 10, 20, 50].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+      </select></label>
+    </>}
+    {tool && !gmail && <>
       <label>Result array path<input name="itemsPath" placeholder="items"/></label>
       <label>Event ID path<input name="idPath" defaultValue="id"/></label>
       <label className="schedule-wide">Tool arguments<textarea name="arguments" rows={3} defaultValue="{}" spellCheck={false}/></label>
     </>}
     <label className="schedule-wide">Instructions<textarea name="prompt" required rows={3} maxLength={8000} placeholder="Describe what should happen for each matching event."/></label>
     <div className="schedule-wide schedule-actions"><label><input type="checkbox" name="enabled"/> Enable when saved</label>
-      <button className="primary" disabled={busy}><CalendarClock size={15}/> Save schedule</button></div>
+      <button className="primary" disabled={busy}><CalendarClock size={15}/> {webhook ? "Save webhook automation" : "Save schedule"}</button></div>
   </form>;
 }
 
@@ -81,7 +98,7 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
       const { id, ...body } = data;
       await request(endpoint + "/automations/" + id, { ...body, revision: factory.revision }, "PUT");
       create(null);
-      setNotice(data.hook ? "Hook saved." : "Schedule saved.");
+      setNotice(data.hook ? "Hook saved." : data.webhookSource ? "Webhook automation saved." : "Schedule saved.");
       onChanged?.();
     } catch (failure) { setError(failure.message); }
     finally { setBusy(""); }
@@ -113,6 +130,21 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
     finally { setBusy(""); }
   }
 
+  async function updateTiming(event, rule) {
+    event.preventDefault();
+    const { cron, timezone } = Object.fromEntries(new FormData(event.currentTarget));
+    if (!cron) { setError("Select at least one day."); return; }
+    setBusy("save");
+    setError("");
+    try {
+      await request(endpoint + "/automations/" + encodeURIComponent(rule.id), { revision: factory.revision, cron, timezone }, "PATCH");
+      create(null);
+      setNotice("Schedule timing updated.");
+      onChanged?.();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(""); }
+  }
+
   const edited = creating?.rule;
   const open = (kind, rule) => { create(creating?.kind === kind && creating?.rule?.id === rule?.id ? null : { kind, rule }); setError(""); };
   return <section className="panel configuration schedule-panel">
@@ -120,20 +152,32 @@ export default function AutomationStudio({ factory, hook, onChanged, onRun }) {
       {factory.editable && <div className="schedule-actions">
         <button className="secondary" onClick={() => open("schedule")}><Plus size={15}/>{creating?.kind === "schedule" ? "Close" : "New schedule"}</button>
         <button className="secondary" onClick={() => open("hook")}><Waypoints size={15}/>{creating?.kind === "hook" && !edited ? "Close" : "New hook"}</button>
+        {factory.webhooks?.length > 0 && <button className="secondary" onClick={() => open("webhook")}><Plus size={15}/>New webhook automation</button>}
       </div>}
     </div>
     {creating?.kind === "schedule" && <ScheduleForm factory={factory} options={options} save={save} busy={Boolean(busy)}/>}
+    {creating?.kind === "webhook" && <ScheduleForm key="webhook" factory={factory} options={options} save={save} busy={Boolean(busy)} webhook/>}
+    {creating?.kind === "timing" && <form key={edited.id} className="schedule-form" onSubmit={(event) => updateTiming(event, edited)}>
+      <h3 className="schedule-wide">{edited.name}</h3>
+      <ScheduleFields schedule={edited.schedules[0]} timezone={edited.timezone}/>
+      <div className="schedule-wide schedule-actions">
+        <button className="secondary" type="button" onClick={() => create(null)}>Cancel</button>
+        <button className="primary" disabled={Boolean(busy)}>Save timing</button>
+      </div>
+    </form>}
     {creating?.kind === "hook" && <HookForm key={edited?.id ?? "new"} factory={factory} targets={options.targets ?? []}
       rule={edited} preset={creating.preset} save={saveHook} busy={Boolean(busy)}/>}
     {factory.automations?.length > 0 ? <ul className="automation-list">{factory.automations.map((rule) => <li key={rule.id}>
       <div><strong>{rule.name}</strong><small>{rule.hooks?.length ? rule.hooks.map(({ event }) => lifecycleEvents[event]).join(" / ")
-        : rule.source || rule.poll?.tool || "Workflow"} · {rule.enabled ? rule.nextAt ? "Next " + date(rule.nextAt)
+        : rule.source || rule.poll?.tool || rule.webhookTriggers?.map(({ source }) => source).join(" / ") || "Workflow"} · {rule.enabled ? rule.nextAt ? "Next " + date(rule.nextAt)
         : rule.hooks?.length ? rule.waitForCompletion ? "Required hook" : "Background hook" : "On demand" : "Paused"}</small>
         {rule.hooks?.length > 0 && <small>{rule.hooks.flatMap(({ filter }) => Object.entries(filter)
           .map(([field, value]) => field + " " + value)).join(" · ") || "All matching runs"} {" → "}{rule.targetFactory ? rule.targetFactory + " / " : ""}{rule.blueprintId}</small>}
         {rule.lastPoll && <small>{rule.lastPoll.status === "failed" ? rule.lastPoll.error : rule.lastPoll.status === "polling"
           ? "Polling…" : "Last poll started " + rule.lastPoll.created + " threads"}</small>}</div>
       <div className="schedule-actions">
+        {factory.editable && rule.schedules?.length === 1 && !rule.id.includes("/") &&
+          <button className="secondary" aria-pressed={edited?.id === rule.id} disabled={Boolean(busy)} onClick={() => open("timing", rule)}>Edit timing</button>}
         {factory.editable && isLifecycleOnly(rule) && rule.hooks.length === 1 && !rule.id.includes("/") &&
           <button className="secondary" aria-pressed={edited?.id === rule.id} disabled={Boolean(busy)} onClick={() => open("hook", rule)}>Edit hook</button>}
         {factory.editable && <button className="secondary" disabled={Boolean(busy)} onClick={() => toggle(rule)}>{rule.enabled ? "Pause" : "Enable"}</button>}

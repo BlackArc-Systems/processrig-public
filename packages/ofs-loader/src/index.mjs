@@ -6,6 +6,7 @@ import { normalizeHttpToolIds } from '../../http-tools/src/index.mjs';
 import { normalizeComposioBindings } from '../../composio/src/index.mjs';
 import { componentName, normalizeRunner, normalizeWebhook, normalizeNetwork } from '../../factory-policy/src/index.mjs';
 import { loadEvaluation } from '../../evaluation/src/load.mjs';
+import { normalizeRunnerTools } from '../../sandbox/src/runner-tools.mjs';
 import { compileHooks, executionSettings, factoryRepositories } from './semantics.mjs';
 import { sharedFactoryValidationShape } from './shared-prompts.mjs';
 import { createHash } from 'node:crypto';
@@ -135,7 +136,9 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
   if (systemPrompt !== undefined && (!systemPrompt || systemPrompt.length > 24000)) {
     throw new Error('factory.yaml: x-blackarc.systemPrompt must contain 1 to 24,000 characters');
   }
-  const allowedTools = ['list_files', 'read_file', 'write_file', 'delete_file', 'verify'];
+  const workspaceTools = ['list_files', 'read_file', 'write_file', 'delete_file', 'verify'];
+  const runnerTools = normalizeRunnerTools(extension.runnerTools);
+  const allowedTools = [...workspaceTools, 'read_diff', ...runnerTools.map(({ name }) => name)];
   if (extension.githubDelivery !== undefined && !['manual', 'automatic'].includes(extension.githubDelivery)) {
     throw new Error('factory.yaml: x-blackarc.githubDelivery must be manual or automatic');
   }
@@ -144,7 +147,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(id)))) {
     throw new Error('factory.yaml: x-blackarc.projects must list registered project IDs');
   }
-  const toolIds = extension.tools ?? allowedTools;
+  const toolIds = extension.tools ?? workspaceTools;
   if (!Array.isArray(toolIds) || toolIds.some((id) => !allowedTools.includes(id))) {
     throw new Error('factory.yaml: x-blackarc.tools must list supported workspace tools');
   }
@@ -202,13 +205,19 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     }
     const workerTools = data['x-blackarc']?.tools;
     const workerSkills = data['x-blackarc']?.skills;
+    const commands = data['x-blackarc']?.commands;
+    if (commands !== undefined && (!Array.isArray(commands) || commands.length > 20 ||
+        new Set(commands).size !== commands.length || commands.some((name) => typeof name !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(name)))) {
+      throw new Error(file + ': worker commands must be unique command names without a slash');
+    }
     if (workerTools !== undefined && (!Array.isArray(workerTools) || workerTools.some((tool) => !allowedTools.includes(tool)))) {
       throw new Error(file + ': worker tools must list supported workspace tools');
     }
     const localSkills = await loadSkills(await discoverSkills('workers/' + id + '/skills'));
     const skillList = [...localSkills, ...skills.filter((skill) => !localSkills.some(({ name }) => name === skill.name))];
-    if (workerSkills !== undefined && (!Array.isArray(workerSkills) || workerSkills.some((path) => ![...skills, ...localSkills].some((skill) => skill.path === path)))) {
-      throw new Error(file + ': worker skills must list paths configured in factory.yaml');
+    const selects = (skill, value) => skill.path === value || skill.name === value;
+    if (workerSkills !== undefined && (!Array.isArray(workerSkills) || workerSkills.some((value) => !skillList.some((skill) => selects(skill, value))))) {
+      throw new Error(file + ': worker skills must list available names or paths');
     }
     const localTools = [];
     for (const entry of await entries('workers/' + id + '/tools')) {
@@ -225,8 +234,9 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     workers.push({
       id, name: data['x-blackarc']?.displayName ?? id, role: data.workerRole ?? 'custom',
       description: data.description ?? '', prompt, ...settings,
-      provider, tools: localTools.length ? localTools.map(({ name }) => name) : workerTools, localTools,
-      skills: skillList.filter(({ path }) => !workerSkills || workerSkills.includes(path)),
+      provider, tools: workerTools ?? (localTools.length ? localTools.map(({ name }) => name) : undefined), localTools,
+      commands,
+      skills: skillList.filter((skill) => !workerSkills || workerSkills.some((value) => selects(skill, value))),
       runner, networkPolicy: normalizeNetwork(data.networkPolicy), secretNames: data.secrets ?? defaults.secrets ?? governance.secretNames,
       hooks: [...(data.hooks ? compileHooks(data.hooks, repositories.lookup, file) : defaultHooks), ...governance.hooks],
       mcpServers: data.mcpServers ?? defaults.mcpServers ?? manifest.mcpServers,
@@ -299,12 +309,16 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
       if (!byWorker.has(stage.worker)) throw new Error(`Stage ${id}: unknown worker ${stage.worker}`);
       if ((parentId || stage.stages) && stage.worker === foremen[0].id) throw new Error(`Stage ${id}: the root foreman cannot staff nested scopes`);
       if (!parallel && stage['x-blackarc']?.needs !== undefined) throw new Error(id + ': needs requires a parallel scope');
+      const rejectTo = stage['x-blackarc']?.rejectTo;
+      if (rejectTo !== undefined && (parallel || !stage.gates || rejectTo === id || !ids.has(rejectTo))) {
+        throw new Error(id + ': rejectTo requires a gate and must target another stage in the same scope');
+      }
       if (stage['x-blackarc']?.parallel === true && !stage.stages) throw new Error(id + ': parallel requires a nested scope');
       const gates = Object.entries(stage.gates ?? {}).map(([gateId, gate]) => ({ id: gateId, ...gate }));
       const normalized = {
         id, parentId, name: stage.displayName ?? id, worker: stage.worker,
         description: stage.description ?? '', inputs: stage.inputs, outputs: stage.outputs,
-        to: stage.to, gates, needs: dependencies.get(id),
+        to: stage.to, gates, needs: dependencies.get(id), rejectTo,
       };
       if (stage.stages) {
         if (!containment.has(scope.worker)) containment.set(scope.worker, new Set());
@@ -334,12 +348,32 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
   const blueprints = blueprint ? [{
     id: 'coding-workflow', name: extension.blueprintName || 'Coding workflow', start: blueprint.start.to, stages, worker: blueprint.worker,
     description: manifest.description ?? '',
-    specDriven: manifest['x-blackarc']?.specDriven === true,
+    specDriven: extension.specDriven === true,
+    ...(extension.specStage !== undefined && { specStage: extension.specStage }),
   }] : [];
+  if (extension.specStage !== undefined && (!blueprints[0]?.specDriven || typeof extension.specStage !== 'string')) {
+    throw new Error('factory.yaml: x-blackarc.specStage requires a spec-driven blueprint and a stage ID');
+  }
   if (blueprints[0]?.specDriven) {
-    const first = stages.find((stage) => stage.id === blueprint.start.to);
-    if (!first || first.kind !== 'worker' || !first.gates.some((gate) => !gate.when)) {
-      throw new Error('factory.yaml: an OpenSpec workflow requires a single entry worker stage with an unconditional approval gate');
+    const specification = stages.find((stage) => stage.id === (extension.specStage ?? blueprint.start.to));
+    if (!specification || specification.parentId || specification.kind !== 'worker' || !specification.gates.some((gate) => !gate.when)) {
+      throw new Error('factory.yaml: an OpenSpec workflow requires a top-level specification stage with an unconditional approval gate');
+    }
+    if (specification.rejectTo) throw new Error('factory.yaml: rejecting the specification must end the run');
+    if (extension.specStage !== undefined) {
+      const pending = targets(blueprint.start.to);
+      const seen = new Set();
+      while (pending.length) {
+        const id = pending.pop();
+        if (id === 'end') throw new Error('factory.yaml: a workflow path bypasses the specification stage');
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (id === specification.id) continue;
+        const stage = blueprint.stages[id];
+        pending.push(...targets(stage.to));
+        if (stage['x-blackarc']?.rejectTo) pending.push(stage['x-blackarc'].rejectTo);
+      }
+      if (!seen.has(specification.id)) throw new Error('factory.yaml: the specification stage must be reachable');
     }
   }
   if (governance.requireSpecApproval && !blueprints[0]?.specDriven) {
@@ -439,7 +473,7 @@ export async function loadFactory(root, { sharedSources, pins } = {}) {
     .update(imports.length ? JSON.stringify(imports) : '')
     .digest('hex');
   governance.workerPolicies = workers.map(({ id, runner, networkPolicy, secretNames, hooks, tools }) => ({ id, runner, networkPolicy, secretNames, hooks, tools }));
-  return { name: manifest.name, version: manifest.schemaVersion, digest, blueprints, workers, skills, tools: toolIds,
+  return { name: manifest.name, version: manifest.schemaVersion, digest, blueprints, workers, skills, tools: toolIds, runnerTools,
     projects, repositories: repositories.entries, composio, mcp, customTools, automations, systemPrompt, governance, runners, webhooks, scorers, suites, imports,
     dynamicWorkers: !blueprint, evaluationDefaults: { model: manifest.scorerDefaults?.model }, githubDelivery: extension.githubDelivery };
 }

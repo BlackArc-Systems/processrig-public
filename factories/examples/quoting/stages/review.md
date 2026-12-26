@@ -1,0 +1,1 @@
+Verify each item, quantity, unit price, extension, currency, totals and gross margin against the request and cost sources. Check that exceptions and exclusions are visible and that the customer draft has no internal costs. Report whether the operator can approve or should return it for rework.

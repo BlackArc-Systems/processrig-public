@@ -1,0 +1,33 @@
+schemaVersion: '0.2.0'
+name: Service intake
+description: Triage a service request, propose an action, and send it for human approval.
+repositories: []
+workerDefaults: {model: auto}
+x-blackarc:
+  blueprintName: Service request
+  standaloneWorkers: [plumb, rivet, folio]
+  governance: {allowAutomaticDelivery: false}
+blueprint:
+  worker: plumb
+  start: {to: triage}
+  stages:
+    triage:
+      displayName: Triage the request
+      worker: plumb
+      prompt: {file: stages/triage.md}
+      to: prepare
+    prepare:
+      displayName: Prepare the service response
+      worker: rivet
+      prompt: {file: stages/prepare.md}
+      to: review
+    review:
+      displayName: Verify the handoff
+      worker: folio
+      prompt: {file: stages/review.md}
+      gates:
+        approve-response:
+          prompt: Approve the service response and handoff?
+          outputs: Approve or return it with specific corrections.
+      x-blackarc: {rejectTo: prepare}
+      to: end

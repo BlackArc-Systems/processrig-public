@@ -1,0 +1,38 @@
+schemaVersion: '0.2.0'
+name: Quoting
+description: Turn a request for quote into a costed, reviewed quote and a verification report.
+repositories: []
+workerDefaults: {model: auto}
+x-blackarc:
+  blueprintName: Quote request
+  standaloneWorkers: [plumb, rivet, folio]
+  governance: {allowAutomaticDelivery: false}
+blueprint:
+  worker: plumb
+  start: {to: intake}
+  stages:
+    intake:
+      displayName: Clarify the RFQ
+      worker: plumb
+      prompt: {file: stages/intake.md}
+      to: costs
+    costs:
+      displayName: Look up costs
+      worker: rivet
+      prompt: {file: stages/costs.md}
+      to: quote
+    quote:
+      displayName: Prepare the quote
+      worker: rivet
+      prompt: {file: stages/quote.md}
+      to: review
+    review:
+      displayName: Verify prices, margins, and terms
+      worker: folio
+      prompt: {file: stages/review.md}
+      gates:
+        approve-quote:
+          prompt: Approve the verified quote for handoff?
+          outputs: Approve the draft quote or return it with pricing corrections.
+      x-blackarc: {rejectTo: quote}
+      to: end

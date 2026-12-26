@@ -15,6 +15,8 @@ const readTools = Object.freeze({
   GITHUB_LIST_REPOSITORY_ISSUES: 'github',
   JIRA_GET_ISSUE: 'jira',
   JIRA_GET_PROJECT: 'jira',
+  GMAIL_FETCH_EMAILS: 'gmail',
+  GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID: 'gmail',
   LINEAR_LIST_ISSUES_BY_TEAM_ID: 'linear',
   LINEAR_LIST_LINEAR_ISSUES: 'linear',
   SLACK_FETCH_CONVERSATION_HISTORY: 'slack',
